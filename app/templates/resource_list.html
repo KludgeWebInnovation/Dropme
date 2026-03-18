@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}{{ resource.title }} | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Founder Operator Loop</p>
+    <h1>{{ resource.title }}</h1>
+    <p class="lede">Create new records, inspect sync status, and keep the operating system current from one place.</p>
+  </div>
+</section>
+
+{% if error %}
+<section class="panel error-panel">
+  <p>{{ error }}</p>
+</section>
+{% endif %}
+
+<section class="workspace-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Create New {{ resource.title }}</h3>
+      <span>{{ items|length }} total</span>
+    </div>
+    <form method="post" action="/records/{{ resource.key }}" class="form-grid">
+      {% for field in resource.fields %}
+      <label class="field">
+        <span>{{ field.label }}</span>
+        {% if field.kind == "textarea" %}
+        <textarea name="{{ field.name }}" rows="{{ field.rows }}" {% if field.required %}required{% endif %}></textarea>
+        {% elif field.kind == "select" %}
+        <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
+          <option value=""></option>
+          {% for value, label in (field.options or options_map.get(field.name, [])) %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% elif field.kind == "checkbox" %}
+        <input type="checkbox" name="{{ field.name }}" />
+        {% else %}
+        <input
+          type="{{ field.kind if field.kind not in ['textarea', 'select'] else 'text' }}"
+          name="{{ field.name }}"
+          {% if field.step %}step="{{ field.step }}"{% endif %}
+          {% if field.required %}required{% endif %}
+        />
+        {% endif %}
+      </label>
+      {% endfor %}
+      <button type="submit" class="button-primary">Create Record</button>
+    </form>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>{{ resource.title }}</h3>
+      <span>Open detail to edit or sync</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          {% for key, label in resource.list_columns %}
+          <th>{{ label }}</th>
+          {% endfor %}
+          <th>View</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          {% for key, label in resource.list_columns %}
+          <td>{{ display_value(item|attr(key)) }}</td>
+          {% endfor %}
+          <td><a href="/records/{{ resource.key }}/{{ item.id }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </article>
+</section>
+{% endblock %}

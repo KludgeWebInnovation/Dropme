@@ -1,22 +1,20 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session
 
 from app.api import router
 from app.config import get_settings
-from app.control_tower import build_control_tower_snapshot
-from app.database import create_db_and_tables, engine, get_session
+from app.database import create_db_and_tables, engine
 from app.seed import seed_reference_data
+from app.web import build_web_router
 
 settings = get_settings()
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def create_app(*, run_startup: bool = True) -> FastAPI:
@@ -35,6 +33,7 @@ def create_app(*, run_startup: bool = True) -> FastAPI:
         lifespan=lifespan,
     )
     app.include_router(router)
+    app.include_router(build_web_router(templates, settings))
     app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     @app.get("/", include_in_schema=False)
@@ -44,18 +43,5 @@ def create_app(*, run_startup: bool = True) -> FastAPI:
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
-
-    @app.get("/dashboard", response_class=HTMLResponse)
-    def dashboard(request: Request, session: SessionDep):
-        summary = build_control_tower_snapshot(session)
-        return templates.TemplateResponse(
-            request,
-            "dashboard.html",
-            {
-                "request": request,
-                "summary": summary,
-                "settings": settings,
-            },
-        )
 
     return app

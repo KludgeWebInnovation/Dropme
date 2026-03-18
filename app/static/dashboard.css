@@ -29,6 +29,34 @@ body {
   padding: 40px 20px 64px;
 }
 
+.topbar {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.brand {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.nav-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.nav-grid a {
+  text-decoration: none;
+  color: var(--ink);
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
 .hero {
   display: grid;
   gap: 24px;
@@ -88,6 +116,13 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
 }
 
+.workspace-grid {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.2fr);
+}
+
 .metric-card,
 .panel {
   padding: 22px;
@@ -127,6 +162,92 @@ body {
   gap: 16px;
   align-items: center;
   margin-bottom: 16px;
+}
+
+.form-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.field span {
+  font-weight: 600;
+}
+
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  color: var(--ink);
+}
+
+.field input[type="checkbox"] {
+  width: auto;
+}
+
+.button-primary,
+.button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.button-primary {
+  background: var(--accent);
+  color: white;
+}
+
+.button-secondary {
+  background: rgba(15, 118, 110, 0.08);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.sync-box,
+.transition-box {
+  display: grid;
+  gap: 12px;
+}
+
+.transition-form {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.warning-panel {
+  border-color: rgba(180, 119, 0, 0.25);
+  background: rgba(255, 240, 200, 0.6);
+}
+
+.error-panel {
+  border-color: rgba(148, 17, 17, 0.24);
+  background: rgba(255, 230, 230, 0.76);
+  margin-top: 22px;
+}
+
+.success-panel {
+  margin-top: 22px;
+  border-color: rgba(15, 118, 110, 0.2);
+  background: rgba(220, 245, 240, 0.76);
+}
+
+.compact-hero {
+  padding: 22px;
 }
 
 table {
@@ -192,6 +313,10 @@ th {
     border-radius: 20px;
   }
 
+  .workspace-grid {
+    grid-template-columns: 1fr;
+  }
+
   th:nth-child(3),
   td:nth-child(3),
   th:nth-child(4),
@@ -199,4 +324,3 @@ th {
     display: none;
   }
 }
-

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}{{ resource.title }} | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Record Detail</p>
+    <h1>{{ resource.title }}</h1>
+    <p class="lede">Edit the live record, inspect sync metadata, and push transitions deliberately.</p>
+  </div>
+</section>
+
+{% if error %}
+<section class="panel error-panel">
+  <p>{{ error }}</p>
+</section>
+{% endif %}
+
+<section class="workspace-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Edit Record #{{ record.id }}</h3>
+      <span>{{ display_value(record.sync_status) if resource.allow_sync else "db only" }}</span>
+    </div>
+    <form method="post" action="/records/{{ resource.key }}/{{ record.id }}" class="form-grid">
+      {% for field in resource.fields %}
+      <label class="field">
+        <span>{{ field.label }}</span>
+        {% if field.kind == "textarea" %}
+        <textarea name="{{ field.name }}" rows="{{ field.rows }}" {% if field.required %}required{% endif %}>{{ field_value(record, field) }}</textarea>
+        {% elif field.kind == "select" %}
+        <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
+          <option value=""></option>
+          {% for value, label in (field.options or options_map.get(field.name, [])) %}
+          <option value="{{ value }}" {% if field_value(record, field)|string == value|string %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% elif field.kind == "checkbox" %}
+        <input type="checkbox" name="{{ field.name }}" {% if field_value(record, field) %}checked{% endif %} />
+        {% else %}
+        <input
+          type="{{ field.kind if field.kind not in ['textarea', 'select'] else 'text' }}"
+          name="{{ field.name }}"
+          value="{{ field_value(record, field) }}"
+          {% if field.step %}step="{{ field.step }}"{% endif %}
+          {% if field.required %}required{% endif %}
+        />
+        {% endif %}
+      </label>
+      {% endfor %}
+      <button type="submit" class="button-primary">Save Changes</button>
+    </form>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Operator Actions</h3>
+      <span>Use deliberate transitions and sync</span>
+    </div>
+    {% if resource.allow_sync %}
+    <div class="sync-box">
+      <p><strong>Sync status:</strong> {{ display_value(record.sync_status) }}</p>
+      <p><strong>Last synced:</strong> {{ display_value(record.last_synced_at) }}</p>
+      <p><strong>Last error:</strong> {{ display_value(record.last_sync_error) }}</p>
+      {% if record.github_issue_url %}
+      <p><strong>GitHub issue:</strong> <a href="{{ record.github_issue_url }}">{{ record.github_issue_url }}</a></p>
+      {% endif %}
+      {% if record.github_path %}
+      <p><strong>GitHub path:</strong> {{ record.github_path }}</p>
+      {% endif %}
+      <form method="post" action="/records/{{ resource.key }}/{{ record.id }}/sync">
+        <button type="submit" class="button-secondary">Resync to GitHub</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% set actions = transition_actions(resource, record) %}
+    {% if actions %}
+    <div class="transition-box">
+      <h4>Allowed Transitions</h4>
+      {% for action in actions %}
+      <form method="post" action="/records/{{ resource.key }}/{{ record.id }}/transition" class="transition-form">
+        <input type="hidden" name="target" value="{{ action.value }}" />
+        {% if resource.transition_kind == "approval-gate" %}
+        <textarea name="notes" rows="3" placeholder="Optional transition note"></textarea>
+        {% endif %}
+        <button type="submit" class="button-secondary">{{ action.label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}
+

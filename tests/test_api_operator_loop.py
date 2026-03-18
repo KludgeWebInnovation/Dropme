@@ -1,0 +1,117 @@
+from fastapi.testclient import TestClient
+
+from app.database import get_session
+from app.github_sync import FileSyncResponse, GitHubSyncService, IssueSyncResponse
+from app.main import create_app
+from app.services import get_sync_service
+
+
+class FakeGitHubClient:
+    def __init__(self):
+        self.issue_calls = []
+        self.file_calls = []
+
+    def upsert_issue(self, payload, issue_number=None):
+        self.issue_calls.append((payload, issue_number))
+        return IssueSyncResponse(number=issue_number or 101, html_url="https://github.com/example/issues/101")
+
+    def upsert_file(self, payload, sha=None):
+        self.file_calls.append((payload, sha))
+        return FileSyncResponse(path=payload.path, sha="blob-sha-123")
+
+
+def build_client_with_fake_sync(session):
+    app = create_app(run_startup=False)
+    fake_client = FakeGitHubClient()
+
+    def override_get_session():
+        yield session
+
+    def override_sync_service():
+        return GitHubSyncService(client=fake_client)
+
+    app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_sync_service] = override_sync_service
+    return TestClient(app), fake_client
+
+
+def test_product_opportunity_detail_patch_transition_and_sync(session):
+    client, fake_client = build_client_with_fake_sync(session)
+    with client:
+        create_response = client.post(
+            "/api/v1/product-opportunities",
+            json={
+                "name": "Cord Organizer Clips",
+                "category": "home_utility",
+                "brand_angle": "cable management wins for tidy desks",
+                "target_market": "dual_track",
+                "product_type": "physical",
+                "problem_statement": "People want a fast way to keep charging cables and small cords under control.",
+                "selling_price_target_zar": 199.0,
+                "landed_cost_estimate_zar": 54.0,
+                "gross_margin_estimate_pct": 72.0,
+                "score": 79.0,
+                "risk_level": "low",
+                "notes": "Strong demonstration creative potential.",
+            },
+        )
+        assert create_response.status_code == 201
+        created = create_response.json()
+        assert created["sync_status"] == "synced"
+        assert created["github_issue_number"] == 101
+
+        detail_response = client.get(f"/api/v1/product-opportunities/{created['id']}")
+        assert detail_response.status_code == 200
+        assert detail_response.json()["name"] == "Cord Organizer Clips"
+
+        patch_response = client.patch(
+            f"/api/v1/product-opportunities/{created['id']}",
+            json={"score": 82.0, "notes": "Updated after quick offer review."},
+        )
+        assert patch_response.status_code == 200
+        assert patch_response.json()["score"] == 82.0
+
+        transition_response = client.post(
+            f"/api/v1/product-opportunities/{created['id']}/transition",
+            json={"status": "researching"},
+        )
+        assert transition_response.status_code == 200
+        assert transition_response.json()["status"] == "researching"
+
+        sync_response = client.post(f"/api/v1/product-opportunities/{created['id']}/sync")
+        assert sync_response.status_code == 200
+        assert sync_response.json()["sync_status"] == "synced"
+        assert fake_client.issue_calls
+
+
+def test_experiment_and_gate_transitions(session):
+    client, _ = build_client_with_fake_sync(session)
+    with client:
+        experiment_response = client.get("/api/v1/experiments")
+        experiment_id = experiment_response.json()[0]["id"]
+        running_response = client.post(
+            f"/api/v1/experiments/{experiment_id}/transition",
+            json={"status": "running"},
+        )
+        assert running_response.status_code == 200
+        assert running_response.json()["status"] == "running"
+        assert running_response.json()["started_at"] is not None
+
+        gate_response = client.get("/api/v1/approval-gates")
+        gate_id = gate_response.json()[0]["id"]
+        approve_response = client.post(
+            f"/api/v1/approval-gates/{gate_id}/transition",
+            json={"gate_status": "approved", "notes": "Sample passed review."},
+        )
+        assert approve_response.status_code == 200
+        assert approve_response.json()["gate_status"] == "approved"
+        assert approve_response.json()["decided_at"] is not None
+
+
+def test_finance_snapshot_sync_endpoint_rejects_non_syncable_resource(client):
+    finance_id = client.get("/api/v1/finance-snapshots").json()[0]["id"]
+    response = client.post(f"/api/v1/finance-snapshots/{finance_id}/sync")
+
+    assert response.status_code == 400
+    assert "not configured for GitHub sync" in response.json()["detail"]
+

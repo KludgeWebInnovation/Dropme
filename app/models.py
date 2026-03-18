@@ -76,6 +76,28 @@ class WorkflowStatus(str, Enum):
     PAUSED = "paused"
 
 
+class SyncStatus(str, Enum):
+    PENDING = "pending"
+    SYNCED = "synced"
+    SYNC_FAILED = "sync_failed"
+
+
+class GitHubSyncFields(SQLModel):
+    sync_status: SyncStatus = Field(default=SyncStatus.PENDING)
+    last_synced_at: datetime | None = Field(default=None)
+    last_sync_error: str | None = Field(default=None)
+
+
+class GitHubIssueSyncFields(GitHubSyncFields):
+    github_issue_number: int | None = Field(default=None)
+    github_issue_url: str | None = Field(default=None)
+
+
+class GitHubFileSyncFields(GitHubSyncFields):
+    github_path: str | None = Field(default=None)
+    github_blob_sha: str | None = Field(default=None)
+
+
 class ProductOpportunityBase(SQLModel):
     name: str = Field(index=True)
     category: str
@@ -92,7 +114,7 @@ class ProductOpportunityBase(SQLModel):
     notes: str | None = Field(default=None)
 
 
-class ProductOpportunity(ProductOpportunityBase, table=True):
+class ProductOpportunity(ProductOpportunityBase, GitHubIssueSyncFields, table=True):
     __tablename__ = "product_opportunities"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -119,7 +141,7 @@ class MarketStudyBase(SQLModel):
     completed_at: datetime | None = Field(default=None)
 
 
-class MarketStudy(MarketStudyBase, table=True):
+class MarketStudy(MarketStudyBase, GitHubFileSyncFields, table=True):
     __tablename__ = "market_studies"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -145,7 +167,7 @@ class SupplierBase(SQLModel):
     status: SupplierStatus = Field(default=SupplierStatus.SOURCED)
 
 
-class Supplier(SupplierBase, table=True):
+class Supplier(SupplierBase, GitHubFileSyncFields, table=True):
     __tablename__ = "suppliers"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -170,7 +192,7 @@ class ExperimentBase(SQLModel):
     ended_at: datetime | None = Field(default=None)
 
 
-class Experiment(ExperimentBase, table=True):
+class Experiment(ExperimentBase, GitHubIssueSyncFields, table=True):
     __tablename__ = "experiments"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -213,7 +235,7 @@ class DecisionBase(SQLModel):
     product_opportunity_id: int | None = Field(default=None, foreign_key="product_opportunities.id")
 
 
-class Decision(DecisionBase, table=True):
+class Decision(DecisionBase, GitHubFileSyncFields, table=True):
     __tablename__ = "decisions"
 
     id: int | None = Field(default=None, primary_key=True)
@@ -235,7 +257,7 @@ class ApprovalGateBase(SQLModel):
     decision_id: int | None = Field(default=None, foreign_key="decisions.id")
 
 
-class ApprovalGate(ApprovalGateBase, table=True):
+class ApprovalGate(ApprovalGateBase, GitHubIssueSyncFields, table=True):
     __tablename__ = "approval_gates"
 
     id: int | None = Field(default=None, primary_key=True)

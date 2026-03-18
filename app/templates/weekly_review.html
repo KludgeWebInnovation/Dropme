@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}Weekly Review | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Founder Weekly Review</p>
+    <h1>Weekly Operating Review</h1>
+    <p class="lede">Review budget burn, due gates, sync failures, and the next action queue before you spend more time or cash.</p>
+  </div>
+  <div class="hero-meta">
+    <span>Budget remaining: R{{ "%.0f"|format(summary.monthly_budget_remaining_zar) }}</span>
+    <span>Open gates: {{ summary.open_gate_count }}</span>
+    <span>Sync failures: {{ summary.sync_failures|length }}</span>
+  </div>
+</section>
+
+{% if message %}
+<section class="panel success-panel">
+  <p>{{ message }}</p>
+</section>
+{% endif %}
+
+<section class="card-grid">
+  <article class="metric-card">
+    <p>Budget Used</p>
+    <h2>R{{ "%.0f"|format(summary.monthly_spend_used_zar) }}</h2>
+    <span>Cap: R{{ "%.0f"|format(summary.monthly_budget_cap_zar) }}</span>
+  </article>
+  <article class="metric-card">
+    <p>Due Gates</p>
+    <h2>{{ summary.due_gates|length }}</h2>
+    <span>Within 7 days</span>
+  </article>
+  <article class="metric-card">
+    <p>Active Experiments</p>
+    <h2>{{ summary.active_experiment_count }}</h2>
+    <span>Planned or running</span>
+  </article>
+  <article class="metric-card">
+    <p>Sync Failures</p>
+    <h2>{{ summary.sync_failures|length }}</h2>
+    <span>Resolve before weekly close</span>
+  </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h3>Publish Weekly Review</h3>
+    <span>Writes markdown to GitHub</span>
+  </div>
+  <form method="post" action="/weekly-review/sync">
+    <button type="submit" class="button-primary">Sync Weekly Review To GitHub</button>
+  </form>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Next Action Queue</h3>
+    </div>
+    <ul class="stack">
+      {% for item in summary.next_action_queue %}
+      <li>
+        <strong><a href="{{ item.href }}">{{ item.title }}</a></strong>
+        <span>{{ item.priority }}</span>
+        <p>{{ item.detail }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Due Gates</h3>
+    </div>
+    <ul class="stack">
+      {% for gate in summary.due_gates %}
+      <li>
+        <strong><a href="/records/approval-gates/{{ gate.id }}">{{ gate.gate_name }}</a></strong>
+        <span>{{ gate.gate_status.value.replace("_", " ") }}</span>
+        <p>Due {{ gate.due_date }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No due gates</strong>
+        <p>No pending or blocked approval gates are due in the next 7 days.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

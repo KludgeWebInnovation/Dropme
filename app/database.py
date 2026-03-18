@@ -4,6 +4,7 @@ from pathlib import Path
 from sqlmodel import SQLModel, Session, create_engine
 
 from app.config import get_settings
+from app.migrations import run_migrations
 
 
 def build_engine(database_url: str):
@@ -19,10 +20,9 @@ engine = build_engine(settings.database_url)
 
 
 def create_db_and_tables() -> None:
-    SQLModel.metadata.create_all(engine)
+    run_migrations(engine)
 
 
 def get_session() -> Generator[Session, None, None]:
     with Session(engine) as session:
         yield session
-

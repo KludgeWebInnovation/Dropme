@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}{{ settings.app_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a href="/dashboard" class="brand">{{ settings.app_name }}</a>
+        <nav class="nav-grid">
+          <a href="/dashboard">Dashboard</a>
+          <a href="/weekly-review">Weekly Review</a>
+          <a href="/records/product-opportunities">Opportunities</a>
+          <a href="/records/market-studies">Studies</a>
+          <a href="/records/suppliers">Suppliers</a>
+          <a href="/records/experiments">Experiments</a>
+          <a href="/records/finance-snapshots">Finance</a>
+          <a href="/records/approval-gates">Gates</a>
+          <a href="/records/decisions">Decisions</a>
+        </nav>
+      </header>
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>
+

@@ -22,6 +22,22 @@ uvicorn app.main:create_app --factory --reload
 
 The API and dashboard will create a local SQLite database in `data/dropship_os.db` and seed a starter operating dataset on first run.
 
+## GitHub Sync Configuration
+
+Set these environment variables if you want the app to write opportunities, experiments, gates, studies, supplier reviews, decisions, and weekly reviews back into GitHub:
+
+```bash
+set GITHUB_OWNER=KludgeWebInnovation
+set GITHUB_REPO=Dropme
+set GITHUB_TOKEN=your_token_here
+```
+
+Optional:
+
+```bash
+set GITHUB_BRANCH=main
+```
+
 ## Project Layout
 
 - `app/`: FastAPI app, SQLModel data model, dashboard routes, seed data, and control-tower logic.
@@ -32,11 +48,12 @@ The API and dashboard will create a local SQLite database in `data/dropship_os.d
 ## Core Endpoints
 
 - `GET /dashboard`: internal HTML control tower.
+- `GET /weekly-review`: founder weekly review page with next actions and GitHub report sync.
+- `GET /records/*`: server-rendered list/detail/create/edit pages for founder-managed records.
 - `GET /health`: health check.
 - `GET /api/v1/control-tower`: JSON operating summary.
-- `GET/POST /api/v1/*`: lightweight list/create endpoints for opportunities, studies, suppliers, experiments, finance snapshots, approval gates, decisions, agents, and workflows.
+- `GET/PATCH/POST /api/v1/*`: detail, update, transition, and manual sync endpoints for the founder-managed records.
 
 ## Operating Rule
 
 No product should move into scale mode until margins, conversion, refund risk, and operational load are acceptable at small-test volume.
-

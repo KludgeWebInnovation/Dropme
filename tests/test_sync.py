@@ -1,0 +1,91 @@
+from sqlmodel import select
+
+from app.control_tower import build_control_tower_snapshot
+from app.github_sync import (
+    FileSyncResponse,
+    GitHubSyncService,
+    GitHubSyncError,
+    IssueSyncResponse,
+    render_weekly_review_markdown,
+)
+from app.models import FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus
+
+
+class FakeGitHubClient:
+    def __init__(self):
+        self.issue_calls = []
+        self.file_calls = []
+
+    def upsert_issue(self, payload, issue_number=None):
+        self.issue_calls.append((payload, issue_number))
+        return IssueSyncResponse(number=issue_number or 77, html_url="https://github.com/example/issues/77")
+
+    def upsert_file(self, payload, sha=None):
+        self.file_calls.append((payload, sha))
+        return FileSyncResponse(path=payload.path, sha="blob-sha-321")
+
+
+class BrokenGitHubClient(FakeGitHubClient):
+    def upsert_issue(self, payload, issue_number=None):
+        raise GitHubSyncError("GitHub unavailable")
+
+
+def test_sync_service_marks_product_opportunity_synced(session):
+    opportunity = session.exec(select(ProductOpportunity)).first()
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    outcome = service.sync_record(session, opportunity)
+
+    assert outcome.sync_status == SyncStatus.SYNCED
+    assert opportunity.github_issue_number == 77
+    assert opportunity.github_issue_url.endswith("/77")
+
+
+def test_sync_service_marks_failure_when_client_raises(session):
+    opportunity = session.exec(select(ProductOpportunity)).first()
+    service = GitHubSyncService(client=BrokenGitHubClient())
+
+    outcome = service.sync_record(session, opportunity)
+
+    assert outcome.sync_status == SyncStatus.SYNC_FAILED
+    assert "GitHub unavailable" in opportunity.last_sync_error
+
+
+def test_market_study_sync_writes_generated_markdown_path(session):
+    study = session.exec(select(MarketStudy)).first()
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    outcome = service.sync_record(session, study)
+
+    assert outcome.sync_status == SyncStatus.SYNCED
+    assert study.github_path.startswith("ops/market-studies/generated/")
+    assert study.github_blob_sha == "blob-sha-321"
+
+
+def test_control_tower_exposes_sync_failures_and_budget_warning(session):
+    opportunity = session.exec(select(ProductOpportunity)).first()
+    opportunity.sync_status = SyncStatus.SYNC_FAILED
+    opportunity.last_sync_error = "Issue sync failed."
+    session.add(opportunity)
+
+    finance_snapshot = session.exec(select(FinanceSnapshot)).first()
+    finance_snapshot.ad_spend_zar = 2900.0
+    finance_snapshot.software_spend_zar = 250.0
+    finance_snapshot.sample_spend_zar = 200.0
+    session.add(finance_snapshot)
+    session.commit()
+
+    snapshot = build_control_tower_snapshot(session)
+
+    assert snapshot.sync_failures
+    assert snapshot.sync_failures[0].title == opportunity.name
+    assert snapshot.budget_warning is not None
+    assert snapshot.next_action_queue
+
+
+def test_weekly_review_markdown_contains_next_actions(session):
+    payload = render_weekly_review_markdown(session)
+
+    assert payload.path.startswith("ops/reporting/generated/")
+    assert "Weekly Operating Review" in payload.content
+    assert "Next Actions" in payload.content
