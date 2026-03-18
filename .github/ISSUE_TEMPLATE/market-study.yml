@@ -1,0 +1,30 @@
+name: Market Study
+description: Compare South Africa and the US before market lock-in.
+title: "[Market Study] "
+labels:
+  - research
+body:
+  - type: input
+    id: product
+    attributes:
+      label: Product
+    validations:
+      required: true
+  - type: dropdown
+    id: markets
+    attributes:
+      label: Primary comparison
+      options:
+        - South Africa vs United States
+        - South Africa only
+        - United States only
+    validations:
+      required: true
+  - type: textarea
+    id: questions
+    attributes:
+      label: Research questions
+      description: Demand, competition, logistics, margin, support burden, and risks.
+    validations:
+      required: true
+

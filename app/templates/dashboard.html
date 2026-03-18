@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dropship Operating System</title>
+    <link rel="stylesheet" href="/static/dashboard.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Phase-One Control Tower</p>
+          <h1>{{ settings.app_name }}</h1>
+          <p class="lede">
+            Run one repeatable profitable product system before scaling. Keep the operation lean, evidence-driven,
+            and inside the founder's weekly time and budget limits.
+          </p>
+        </div>
+        <div class="hero-meta">
+          <span>Founder role: {{ settings.founder_role.replace("_", " ") }}</span>
+          <span>Hours/week: {{ settings.founder_hours_per_week_min }}-{{ settings.founder_hours_per_week_max }}</span>
+          <span>Budget cap: R{{ "%.0f"|format(summary.monthly_budget_cap_zar) }}/month</span>
+        </div>
+      </section>
+
+      <section class="card-grid">
+        <article class="metric-card">
+          <p>Budget Used</p>
+          <h2>R{{ "%.0f"|format(summary.monthly_spend_used_zar) }}</h2>
+          <span>Remaining: R{{ "%.0f"|format(summary.monthly_budget_remaining_zar) }}</span>
+        </article>
+        <article class="metric-card">
+          <p>Research Candidates</p>
+          <h2>{{ summary.research_candidate_count }}</h2>
+          <span>Opportunities in motion</span>
+        </article>
+        <article class="metric-card">
+          <p>Active Experiments</p>
+          <h2>{{ summary.active_experiment_count }}</h2>
+          <span>Organic-first and small paid tests</span>
+        </article>
+        <article class="metric-card">
+          <p>Open Gates</p>
+          <h2>{{ summary.open_gate_count }}</h2>
+          <span>Scale is blocked until evidence passes</span>
+        </article>
+      </section>
+
+      <section class="panel-grid">
+        <article class="panel">
+          <div class="panel-header">
+            <h3>Top Product Opportunities</h3>
+            <span>{{ summary.top_opportunities|length }} tracked</span>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Status</th>
+                <th>Score</th>
+                <th>Target Market</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in summary.top_opportunities %}
+              <tr>
+                <td>{{ item.name }}</td>
+                <td>{{ item.status.value.replace("_", " ") }}</td>
+                <td>{{ "%.0f"|format(item.score) }}</td>
+                <td>{{ item.target_market.value.replace("_", " ") }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <h3>Approval Gates</h3>
+            <span>{{ summary.open_gates|length }} open</span>
+          </div>
+          <ul class="stack">
+            {% for gate in summary.open_gates %}
+            <li>
+              <strong>{{ gate.gate_name }}</strong>
+              <span>{{ gate.gate_status.value.replace("_", " ") }}</span>
+              <p>{{ gate.criteria_summary }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+        </article>
+      </section>
+
+      <section class="panel-grid">
+        <article class="panel">
+          <div class="panel-header">
+            <h3>Agents</h3>
+            <span>{{ summary.active_agents|length }} active</span>
+          </div>
+          <ul class="stack compact">
+            {% for agent in summary.active_agents %}
+            <li>
+              <strong>{{ agent.name }}</strong>
+              <p>{{ agent.role }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+        </article>
+
+        <article class="panel">
+          <div class="panel-header">
+            <h3>Workflows</h3>
+            <span>{{ summary.active_workflows|length }} active</span>
+          </div>
+          <ul class="stack compact">
+            {% for workflow in summary.active_workflows %}
+            <li>
+              <strong>{{ workflow.name }}</strong>
+              <p>{{ workflow.purpose }}</p>
+            </li>
+            {% endfor %}
+          </ul>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
+

@@ -1,0 +1,26 @@
+name: Decision Log
+description: Record a durable operating decision with rationale and consequences.
+title: "[Decision] "
+labels:
+  - decision
+body:
+  - type: input
+    id: title
+    attributes:
+      label: Decision title
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Rationale
+    validations:
+      required: true
+  - type: textarea
+    id: implications
+    attributes:
+      label: Implications
+      description: What changes because of this decision?
+    validations:
+      required: true
+

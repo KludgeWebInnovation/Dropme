@@ -1,0 +1,36 @@
+name: Product Opportunity
+description: Capture a new low-risk physical product idea for scoring and research.
+title: "[Opportunity] "
+labels:
+  - opportunity
+body:
+  - type: input
+    id: product_name
+    attributes:
+      label: Product name
+      placeholder: Reusable pet hair remover roller
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Customer problem
+      description: What problem does this product solve?
+    validations:
+      required: true
+  - type: dropdown
+    id: risk_level
+    attributes:
+      label: Initial risk level
+      options:
+        - low
+        - medium
+        - high
+    validations:
+      required: true
+  - type: textarea
+    id: reasons
+    attributes:
+      label: Why this product is interesting
+      description: Include organic-content fit, margin thoughts, and niche-brand potential.
+
