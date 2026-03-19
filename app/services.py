@@ -1,11 +1,16 @@
 from collections.abc import Iterable
+from datetime import date, timedelta
 
 from fastapi import HTTPException, status
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.github_sync import GitHubSyncService, SyncOutcome
 from app.models import (
+    Agent,
+    AgentRun,
+    AgentRunStatus,
     ApprovalGate,
+    ArtifactType,
     Decision,
     Experiment,
     ExperimentStatus,
@@ -14,11 +19,26 @@ from app.models import (
     MarketStudy,
     OpportunityStatus,
     ProductOpportunity,
+    SprintDecision,
     Supplier,
+    ValidationSprint,
+    ValidationSprintStatus,
+    WorkItem,
+    WorkItemPriority,
+    WorkItemStatus,
     utc_now,
 )
 
-SYNCABLE_MODELS = (ProductOpportunity, MarketStudy, Supplier, Experiment, ApprovalGate, Decision)
+SYNCABLE_MODELS = (
+    ProductOpportunity,
+    MarketStudy,
+    Supplier,
+    Experiment,
+    ApprovalGate,
+    Decision,
+    ValidationSprint,
+    AgentRun,
+)
 
 OPPORTUNITY_TRANSITIONS = {
     OpportunityStatus.BACKLOG: {OpportunityStatus.RESEARCHING, OpportunityStatus.REJECTED},
@@ -52,6 +72,133 @@ APPROVAL_GATE_TRANSITIONS = {
     GateStatus.APPROVED: set(),
     GateStatus.REJECTED: set(),
 }
+
+VALIDATION_SPRINT_TRANSITIONS = {
+    ValidationSprintStatus.PLANNED: {ValidationSprintStatus.READY_FOR_APPROVAL, ValidationSprintStatus.KILLED},
+    ValidationSprintStatus.READY_FOR_APPROVAL: {
+        ValidationSprintStatus.ACTIVE,
+        ValidationSprintStatus.PLANNED,
+        ValidationSprintStatus.KILLED,
+    },
+    ValidationSprintStatus.ACTIVE: {ValidationSprintStatus.REVIEW, ValidationSprintStatus.KILLED},
+    ValidationSprintStatus.REVIEW: {
+        ValidationSprintStatus.ITERATING,
+        ValidationSprintStatus.COMPLETED,
+        ValidationSprintStatus.KILLED,
+    },
+    ValidationSprintStatus.ITERATING: {
+        ValidationSprintStatus.READY_FOR_APPROVAL,
+        ValidationSprintStatus.ACTIVE,
+        ValidationSprintStatus.KILLED,
+    },
+    ValidationSprintStatus.COMPLETED: set(),
+    ValidationSprintStatus.KILLED: set(),
+}
+
+WORK_ITEM_TRANSITIONS = {
+    WorkItemStatus.TODO: {WorkItemStatus.IN_PROGRESS, WorkItemStatus.BLOCKED, WorkItemStatus.DONE, WorkItemStatus.CANCELLED},
+    WorkItemStatus.IN_PROGRESS: {
+        WorkItemStatus.BLOCKED,
+        WorkItemStatus.DONE,
+        WorkItemStatus.CANCELLED,
+    },
+    WorkItemStatus.BLOCKED: {WorkItemStatus.TODO, WorkItemStatus.IN_PROGRESS, WorkItemStatus.CANCELLED},
+    WorkItemStatus.DONE: set(),
+    WorkItemStatus.CANCELLED: set(),
+}
+
+DEFAULT_SPRINT_WORK_ITEMS = (
+    {
+        "title": "Run dual-market research sweep",
+        "description": "Produce an opportunity brief comparing South Africa and the United States for {product_name}.",
+        "agent_name": "Market Research Agent",
+        "artifact_type": ArtifactType.OPPORTUNITY_BRIEF,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 1,
+        "next_step": "Update the market evidence and call out the strongest launch market signal.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Score and shortlist the validation candidate",
+        "description": "Convert the research into a scored shortlist and explain why {product_name} is primary or backup.",
+        "agent_name": "Product Triage Agent",
+        "artifact_type": ArtifactType.OPPORTUNITY_SCORECARD,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 2,
+        "next_step": "Apply the product-opportunity scorecard and reject weak options explicitly.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Founder shortlist approval",
+        "description": "Approve one primary product and one backup before more spend is released.",
+        "agent_name": None,
+        "artifact_type": None,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 2,
+        "next_step": "Confirm the primary product for the sprint and keep a backup on hold.",
+        "requires_founder_approval": True,
+    },
+    {
+        "title": "Validate supplier and unit economics",
+        "description": "Pressure-test landed cost, delivery promise, and contribution margin for {product_name}.",
+        "agent_name": "Supplier & Unit Economics Agent",
+        "artifact_type": ArtifactType.SUPPLIER_ECONOMICS_SHEET,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 4,
+        "next_step": "Kill the sprint early if the economics or supplier reliability are weak.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Founder go or no-go on sourcing and launch prep",
+        "description": "Release or stop sample, supplier, and launch-prep spend for the active validation sprint.",
+        "agent_name": None,
+        "artifact_type": None,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 5,
+        "next_step": "Approve only if the product clears the low-risk and margin gates.",
+        "requires_founder_approval": True,
+    },
+    {
+        "title": "Draft offer and positioning brief",
+        "description": "Define the angle, bundle, pricing, and objections for {product_name}.",
+        "agent_name": "Offer & Positioning Agent",
+        "artifact_type": ArtifactType.OFFER_BRIEF,
+        "priority": WorkItemPriority.MEDIUM,
+        "due_offset_days": 6,
+        "next_step": "Focus the offer around a single pain point and proof mechanism.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Draft faceless creative brief",
+        "description": "Prepare 7-10 organic content hooks and 2-3 creative variants for {product_name}.",
+        "agent_name": "Creative Brief Agent",
+        "artifact_type": ArtifactType.CREATIVE_BRIEF,
+        "priority": WorkItemPriority.MEDIUM,
+        "due_offset_days": 7,
+        "next_step": "Prioritize demonstration-style content the founder can publish without being on camera.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Publish the validation sprint plan",
+        "description": "Package the 14-day store plus organic test plan before launch.",
+        "agent_name": "Weekly Control Tower Agent",
+        "artifact_type": ArtifactType.VALIDATION_SPRINT_PLAN,
+        "priority": WorkItemPriority.MEDIUM,
+        "due_offset_days": 8,
+        "next_step": "Confirm budget cap, launch sequence, and the explicit kill, iterate, continue criteria.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Route the weekly review decision",
+        "description": "Close the weekly review with a kill, iterate, or continue decision for {product_name}.",
+        "agent_name": "Weekly Control Tower Agent",
+        "artifact_type": ArtifactType.WEEKLY_REVIEW,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 14,
+        "next_step": "Summarize signal quality, blockers, and the next founder call.",
+        "requires_founder_approval": True,
+    },
+)
 
 
 def get_sync_service() -> GitHubSyncService:
@@ -89,6 +236,19 @@ def persist_and_maybe_sync(session: Session, record, sync_service: GitHubSyncSer
     if should_sync(record):
         return record, sync_service.sync_record(session, record)
     return record, None
+
+
+def persist_validation_sprint(
+    session: Session,
+    sprint: ValidationSprint,
+    sync_service: GitHubSyncService,
+) -> tuple[ValidationSprint, SyncOutcome | None]:
+    persist_record(session, sprint)
+    ensure_default_work_items(session, sprint)
+    session.refresh(sprint)
+    if should_sync(sprint):
+        return sprint, sync_service.sync_record(session, sprint)
+    return sprint, None
 
 
 def manual_sync(session: Session, record, sync_service: GitHubSyncService) -> SyncOutcome:
@@ -136,6 +296,102 @@ def transition_approval_gate(gate: ApprovalGate, next_status: GateStatus, notes:
     else:
         gate.decided_at = None
     return gate
+
+
+def transition_validation_sprint(
+    session: Session,
+    sprint: ValidationSprint,
+    next_status: ValidationSprintStatus,
+) -> ValidationSprint:
+    _assert_transition(sprint.status, next_status, VALIDATION_SPRINT_TRANSITIONS)
+    if next_status == ValidationSprintStatus.ACTIVE:
+        active_sprint = session.exec(
+            select(ValidationSprint)
+            .where(ValidationSprint.status == ValidationSprintStatus.ACTIVE)
+            .where(ValidationSprint.id != sprint.id)
+        ).first()
+        if active_sprint:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only one validation sprint can be active at a time.",
+            )
+        if sprint.launched_at is None:
+            sprint.launched_at = utc_now()
+    if next_status == ValidationSprintStatus.REVIEW:
+        sprint.reviewed_at = utc_now()
+    if next_status == ValidationSprintStatus.ITERATING:
+        sprint.founder_decision = SprintDecision.ITERATE
+        sprint.reviewed_at = utc_now()
+    if next_status == ValidationSprintStatus.COMPLETED:
+        sprint.founder_decision = SprintDecision.CONTINUE
+        sprint.reviewed_at = utc_now()
+    if next_status == ValidationSprintStatus.KILLED:
+        sprint.founder_decision = SprintDecision.KILL
+        sprint.reviewed_at = utc_now()
+    sprint.status = next_status
+    sprint.updated_at = utc_now()
+    return sprint
+
+
+def transition_work_item(work_item: WorkItem, next_status: WorkItemStatus, blocked_reason: str | None = None) -> WorkItem:
+    _assert_transition(work_item.status, next_status, WORK_ITEM_TRANSITIONS)
+    if next_status == WorkItemStatus.BLOCKED and not (blocked_reason or work_item.blocked_reason):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Blocked work items must include a blocked reason.",
+        )
+    work_item.status = next_status
+    if next_status == WorkItemStatus.BLOCKED:
+        work_item.blocked_reason = blocked_reason or work_item.blocked_reason
+    else:
+        work_item.blocked_reason = None
+    work_item.updated_at = utc_now()
+    return work_item
+
+
+def ensure_default_work_items(session: Session, sprint: ValidationSprint) -> list[WorkItem]:
+    existing_titles = {
+        item.title
+        for item in session.exec(select(WorkItem).where(WorkItem.validation_sprint_id == sprint.id)).all()
+    }
+    agents = {
+        agent.name: agent
+        for agent in session.exec(select(Agent).where(Agent.name.in_([item["agent_name"] for item in DEFAULT_SPRINT_WORK_ITEMS if item["agent_name"]]))).all()
+    }
+    product = session.get(ProductOpportunity, sprint.product_opportunity_id)
+    base_date = sprint.sprint_start_on or date.today()
+    created_items: list[WorkItem] = []
+
+    for template in DEFAULT_SPRINT_WORK_ITEMS:
+        if template["title"] in existing_titles:
+            continue
+        agent = agents.get(template["agent_name"]) if template["agent_name"] else None
+        created_items.append(
+            WorkItem(
+                title=template["title"],
+                description=template["description"].format(
+                    product_name=product.name if product else "the selected product"
+                ),
+                product_opportunity_id=sprint.product_opportunity_id,
+                validation_sprint_id=sprint.id,
+                agent_id=agent.id if agent else None,
+                owner_role="founder" if template["requires_founder_approval"] else "agent",
+                artifact_type=template["artifact_type"],
+                priority=template["priority"],
+                status=WorkItemStatus.TODO,
+                requires_founder_approval=template["requires_founder_approval"],
+                due_date=base_date + timedelta(days=template["due_offset_days"]),
+                next_step=template["next_step"],
+            )
+        )
+
+    for item in created_items:
+        session.add(item)
+    if created_items:
+        session.commit()
+        for item in created_items:
+            session.refresh(item)
+    return created_items
 
 
 def sorted_read_only(items: Iterable):

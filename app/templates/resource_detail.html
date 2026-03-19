@@ -82,8 +82,12 @@
       {% for action in actions %}
       <form method="post" action="/records/{{ resource.key }}/{{ record.id }}/transition" class="transition-form">
         <input type="hidden" name="target" value="{{ action.value }}" />
-        {% if resource.transition_kind == "approval-gate" %}
-        <textarea name="notes" rows="3" placeholder="Optional transition note"></textarea>
+        {% if resource.transition_kind in ["approval-gate", "work-item"] %}
+        <textarea
+          name="notes"
+          rows="3"
+          placeholder="{% if resource.transition_kind == 'work-item' %}Blocked reason if applicable{% else %}Optional transition note{% endif %}"
+        ></textarea>
         {% endif %}
         <button type="submit" class="button-secondary">{{ action.label }}</button>
       </form>
@@ -93,4 +97,3 @@
   </article>
 </section>
 {% endblock %}
-

@@ -108,10 +108,91 @@ def test_experiment_and_gate_transitions(session):
         assert approve_response.json()["decided_at"] is not None
 
 
+def test_validation_sprint_creation_generates_work_items_and_syncs(session):
+    client, fake_client = build_client_with_fake_sync(session)
+    with client:
+        response = client.post(
+            "/api/v1/validation-sprints",
+            json={
+                "product_opportunity_id": 1,
+                "experiment_id": 1,
+                "sprint_name": "Backup Validation Sprint",
+                "primary_market": "united_states",
+                "channel": "store_plus_organic",
+                "objective": "Validate the backup product path if the primary product fails.",
+                "hypothesis": "A simple utility product can earn early demand signal through store plus organic content.",
+                "budget_cap_zar": 600.0,
+                "organic_content_count_target": 7,
+                "micro_paid_test_enabled": False,
+                "success_criteria": "Continue only if the signal quality is strong enough to justify more work.",
+                "review_summary": "New sprint opened for structured testing.",
+                "status": "planned",
+                "founder_decision": "pending",
+                "sprint_start_on": "2026-03-19",
+                "sprint_end_on": "2026-04-02",
+            },
+        )
+
+        assert response.status_code == 201
+        created = response.json()
+        assert created["sync_status"] == "synced"
+
+        work_items_response = client.get("/api/v1/work-items")
+        sprint_items = [item for item in work_items_response.json() if item["validation_sprint_id"] == created["id"]]
+        assert len(sprint_items) == 9
+        assert fake_client.file_calls
+
+
+def test_validation_sprint_transition_prevents_second_active_sprint(session):
+    client, _ = build_client_with_fake_sync(session)
+    with client:
+        seed_transition = client.post("/api/v1/validation-sprints/1/transition", json={"status": "active"})
+        assert seed_transition.status_code == 200
+
+        create_response = client.post(
+            "/api/v1/validation-sprints",
+            json={
+                "product_opportunity_id": 1,
+                "experiment_id": 1,
+                "sprint_name": "Second Active Sprint Attempt",
+                "primary_market": "south_africa",
+                "channel": "store_plus_organic",
+                "objective": "Try to force a second live sprint.",
+                "hypothesis": "This should fail because one sprint is already active.",
+                "budget_cap_zar": 300.0,
+                "organic_content_count_target": 5,
+                "micro_paid_test_enabled": False,
+                "status": "ready_for_approval",
+                "founder_decision": "pending",
+            },
+        )
+        second_sprint_id = create_response.json()["id"]
+
+        transition_response = client.post(
+            f"/api/v1/validation-sprints/{second_sprint_id}/transition",
+            json={"status": "active"},
+        )
+
+        assert transition_response.status_code == 400
+        assert "Only one validation sprint can be active" in transition_response.json()["detail"]
+
+
+def test_work_item_transition_requires_blocked_reason(client):
+    work_items = client.get("/api/v1/work-items").json()
+    candidate = next(item for item in work_items if item["status"] == "todo")
+
+    response = client.post(
+        f"/api/v1/work-items/{candidate['id']}/transition",
+        json={"status": "blocked"},
+    )
+
+    assert response.status_code == 400
+    assert "Blocked work items must include a blocked reason" in response.json()["detail"]
+
+
 def test_finance_snapshot_sync_endpoint_rejects_non_syncable_resource(client):
     finance_id = client.get("/api/v1/finance-snapshots").json()[0]["id"]
     response = client.post(f"/api/v1/finance-snapshots/{finance_id}/sync")
 
     assert response.status_code == 400
     assert "not configured for GitHub sync" in response.json()["detail"]
-

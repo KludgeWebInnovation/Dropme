@@ -6,11 +6,12 @@ Every budget release or stage move needs a written gate with evidence.
 
 ## Default Gates
 
-1. Market and unit-economics gate.
-2. Supplier and sample-quality gate.
-3. Creative and offer readiness gate.
-4. Paid test release gate.
-5. Launch readiness gate.
+1. Product triage gate: is this the one product worth testing now.
+2. Market and unit-economics gate.
+3. Supplier and sample-quality gate.
+4. Offer and creative readiness gate.
+5. Paid test release gate.
+6. Continue versus kill gate after the first weekly review.
 
 ## Stop Conditions
 
@@ -19,4 +20,4 @@ Every budget release or stage move needs a written gate with evidence.
 - Product quality is inconsistent.
 - Creative requires founder-led content.
 - The business cannot stay inside time or cash constraints.
-
+- Another validation sprint is already active.

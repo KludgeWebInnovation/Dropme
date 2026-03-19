@@ -4,23 +4,32 @@ from sqlmodel import SQLModel
 
 from app.models import (
     AgentBase,
+    AgentRunBase,
+    AgentRunStatus,
     ApprovalGateBase,
+    ArtifactType,
     DecisionBase,
+    DecisionStatus,
     ExperimentBase,
+    ExperimentStatus,
     FinanceSnapshotBase,
     GateStatus,
     Market,
     MarketStudyBase,
+    MarketStudyStatus,
     OpportunityStatus,
     ProductOpportunityBase,
     RiskLevel,
+    SprintDecision,
     SupplierBase,
-    SyncStatus,
-    WorkflowBase,
-    ExperimentStatus,
     SupplierStatus,
-    MarketStudyStatus,
-    DecisionStatus,
+    SyncStatus,
+    ValidationSprintBase,
+    ValidationSprintStatus,
+    WorkItemBase,
+    WorkItemPriority,
+    WorkItemStatus,
+    WorkflowBase,
 )
 
 
@@ -67,6 +76,7 @@ class ProductOpportunityRead(ProductOpportunityBase, IssueSyncMetadataRead):
     id: int
     created_at: datetime
     updated_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -90,6 +100,7 @@ class MarketStudyUpdate(SQLModel):
 class MarketStudyRead(MarketStudyBase, FileSyncMetadataRead):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -117,6 +128,7 @@ class SupplierUpdate(SQLModel):
 class SupplierRead(SupplierBase, FileSyncMetadataRead):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -142,6 +154,7 @@ class ExperimentUpdate(SQLModel):
 class ExperimentRead(ExperimentBase, IssueSyncMetadataRead):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -166,6 +179,7 @@ class FinanceSnapshotUpdate(SQLModel):
 class FinanceSnapshotRead(FinanceSnapshotBase):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -187,6 +201,7 @@ class ApprovalGateUpdate(SQLModel):
 class ApprovalGateRead(ApprovalGateBase, IssueSyncMetadataRead):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -210,6 +225,7 @@ class DecisionUpdate(SQLModel):
 class DecisionRead(DecisionBase, FileSyncMetadataRead):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -220,6 +236,7 @@ class AgentCreate(AgentBase):
 class AgentRead(AgentBase):
     id: int
     created_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -230,6 +247,94 @@ class WorkflowCreate(WorkflowBase):
 class WorkflowRead(WorkflowBase):
     id: int
     created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ValidationSprintCreate(ValidationSprintBase):
+    pass
+
+
+class ValidationSprintUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    experiment_id: int | None = None
+    sprint_name: str | None = None
+    primary_market: Market | None = None
+    channel: str | None = None
+    objective: str | None = None
+    hypothesis: str | None = None
+    budget_cap_zar: float | None = None
+    organic_content_count_target: int | None = None
+    micro_paid_test_enabled: bool | None = None
+    store_url: str | None = None
+    success_criteria: str | None = None
+    review_summary: str | None = None
+    founder_decision: SprintDecision | None = None
+    sprint_start_on: date | None = None
+    sprint_end_on: date | None = None
+    launched_at: datetime | None = None
+    reviewed_at: datetime | None = None
+
+
+class ValidationSprintRead(ValidationSprintBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class WorkItemCreate(WorkItemBase):
+    pass
+
+
+class WorkItemUpdate(SQLModel):
+    title: str | None = None
+    description: str | None = None
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    agent_id: int | None = None
+    owner_role: str | None = None
+    artifact_type: ArtifactType | None = None
+    priority: WorkItemPriority | None = None
+    requires_founder_approval: bool | None = None
+    due_date: date | None = None
+    blocked_reason: str | None = None
+    next_step: str | None = None
+
+
+class WorkItemRead(WorkItemBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AgentRunCreate(AgentRunBase):
+    pass
+
+
+class AgentRunUpdate(SQLModel):
+    agent_id: int | None = None
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    work_item_id: int | None = None
+    artifact_type: ArtifactType | None = None
+    run_status: AgentRunStatus | None = None
+    summary: str | None = None
+    recommendation: str | None = None
+    output_markdown: str | None = None
+    source_notes: str | None = None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+
+
+class AgentRunRead(AgentRunBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
     model_config = {"from_attributes": True}
 
 
@@ -244,6 +349,15 @@ class ExperimentTransition(SQLModel):
 class ApprovalGateTransition(SQLModel):
     gate_status: GateStatus
     notes: str | None = None
+
+
+class ValidationSprintTransition(SQLModel):
+    status: ValidationSprintStatus
+
+
+class WorkItemTransition(SQLModel):
+    status: WorkItemStatus
+    blocked_reason: str | None = None
 
 
 class SyncFailureRead(SQLModel):
@@ -277,6 +391,7 @@ class ControlTowerSnapshot(SQLModel):
     monthly_spend_used_zar: float
     monthly_budget_remaining_zar: float
     active_experiment_count: int
+    active_validation_sprint_count: int
     live_product_count: int
     research_candidate_count: int
     open_gate_count: int
@@ -284,8 +399,12 @@ class ControlTowerSnapshot(SQLModel):
     top_opportunities: list[ProductOpportunityRead]
     open_gates: list[ApprovalGateRead]
     due_gates: list[ApprovalGateRead]
+    active_validation_sprints: list[ValidationSprintRead]
+    blocked_work_items: list[WorkItemRead]
+    recent_agent_runs: list[AgentRunRead]
     active_agents: list[AgentRead]
     active_workflows: list[WorkflowRead]
     sync_failures: list[SyncFailureRead]
     next_action_queue: list[NextActionRead]
+    last_decision: DecisionRead | None = None
     budget_warning: str | None = None

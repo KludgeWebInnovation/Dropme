@@ -24,16 +24,20 @@ def test_seeded_relationships(session):
 def test_control_tower_rollup(session):
     snapshot = build_control_tower_snapshot(session)
 
-    assert snapshot.research_candidate_count == 1
+    assert snapshot.research_candidate_count == 2
     assert snapshot.live_product_count == 0
     assert snapshot.active_experiment_count == 1
+    assert snapshot.active_validation_sprint_count == 1
     assert snapshot.monthly_spend_used_zar == 1280.0
     assert snapshot.monthly_budget_remaining_zar == 2720.0
+    assert snapshot.blocked_work_items
+    assert snapshot.recent_agent_runs
+    assert snapshot.last_decision is not None
 
 
 def test_seeded_workflows_exist(session):
     workflows = session.exec(select(Workflow)).all()
 
-    assert len(workflows) == 3
+    assert len(workflows) == 7
     assert any(item.name == "Weekly Control Tower Review" for item in workflows)
-
+    assert any(item.name == "Validation Sprint Loop" for item in workflows)

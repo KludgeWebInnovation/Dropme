@@ -72,6 +72,22 @@ def test_create_product_opportunity_through_founder_form(session):
         assert "/records/product-opportunities/" in response.headers["location"]
 
 
+def test_validation_sprint_and_work_item_pages_render(session):
+    client, _ = build_web_client_with_fake_sync(session)
+    with client:
+        sprint_response = client.get("/records/validation-sprints")
+        assert sprint_response.status_code == 200
+        assert "Validation Sprints" in sprint_response.text
+
+        work_items_response = client.get("/records/work-items")
+        assert work_items_response.status_code == 200
+        assert "Work Items" in work_items_response.text
+
+        agent_runs_response = client.get("/records/agent-runs")
+        assert agent_runs_response.status_code == 200
+        assert "Agent Runs" in agent_runs_response.text
+
+
 def test_weekly_review_sync_fails_soft_without_config(client):
     response = client.post("/weekly-review/sync", follow_redirects=False)
 

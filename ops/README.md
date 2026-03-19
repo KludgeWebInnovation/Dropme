@@ -10,11 +10,11 @@ GitHub is the operating system of record for this business. Use the FastAPI dash
 - `ops/workflows/`: operating procedures and gate logic.
 - `ops/decisions/`: decision log with one file per meaningful decision.
 - `ops/reporting/`: weekly and monthly reporting templates.
-- `ops/templates/`: reusable working-doc templates for market studies, supplier reviews, and experiments.
+- `ops/templates/`: reusable working-doc templates for briefs, scorecards, supplier reviews, and validation sprint plans.
 
 ## Source Of Truth Rule
 
 - New opportunities start as GitHub issues created from the product-opportunity issue form.
-- Market studies, supplier reviews, and experiment plans should land in pull requests or linked markdown docs.
+- Market studies, supplier reviews, offer briefs, creative briefs, sprint plans, and weekly reviews should land in pull requests or linked markdown docs.
 - No approval gate changes to `approved` without a written rationale and evidence trail.
-
+- Every validation sprint should produce a clear weekly route: `kill`, `iterate`, or `continue`.

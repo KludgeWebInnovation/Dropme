@@ -8,7 +8,7 @@ from app.github_sync import (
     IssueSyncResponse,
     render_weekly_review_markdown,
 )
-from app.models import FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus
+from app.models import AgentRun, FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus, ValidationSprint
 
 
 class FakeGitHubClient:
@@ -62,6 +62,28 @@ def test_market_study_sync_writes_generated_markdown_path(session):
     assert study.github_blob_sha == "blob-sha-321"
 
 
+def test_validation_sprint_sync_writes_generated_markdown_path(session):
+    sprint = session.exec(select(ValidationSprint)).first()
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    outcome = service.sync_record(session, sprint)
+
+    assert outcome.sync_status == SyncStatus.SYNCED
+    assert sprint.github_path.startswith("ops/validation-sprints/generated/")
+    assert sprint.github_blob_sha == "blob-sha-321"
+
+
+def test_agent_run_sync_writes_generated_markdown_path(session):
+    run = session.exec(select(AgentRun)).first()
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    outcome = service.sync_record(session, run)
+
+    assert outcome.sync_status == SyncStatus.SYNCED
+    assert run.github_path.startswith("ops/agent-runs/generated/")
+    assert run.github_blob_sha == "blob-sha-321"
+
+
 def test_control_tower_exposes_sync_failures_and_budget_warning(session):
     opportunity = session.exec(select(ProductOpportunity)).first()
     opportunity.sync_status = SyncStatus.SYNC_FAILED
@@ -81,6 +103,9 @@ def test_control_tower_exposes_sync_failures_and_budget_warning(session):
     assert snapshot.sync_failures[0].title == opportunity.name
     assert snapshot.budget_warning is not None
     assert snapshot.next_action_queue
+    assert snapshot.active_validation_sprints
+    assert snapshot.blocked_work_items
+    assert snapshot.last_decision is not None
 
 
 def test_weekly_review_markdown_contains_next_actions(session):
@@ -89,3 +114,5 @@ def test_weekly_review_markdown_contains_next_actions(session):
     assert payload.path.startswith("ops/reporting/generated/")
     assert "Weekly Operating Review" in payload.content
     assert "Next Actions" in payload.content
+    assert "Active Validation Sprints" in payload.content
+    assert "Last Decision" in payload.content

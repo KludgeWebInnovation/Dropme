@@ -7,7 +7,7 @@
   <div>
     <p class="eyebrow">Founder Weekly Review</p>
     <h1>Weekly Operating Review</h1>
-    <p class="lede">Review budget burn, due gates, sync failures, and the next action queue before you spend more time or cash.</p>
+    <p class="lede">Review budget burn, sprint health, blocked work, and next actions before you spend more time or cash.</p>
   </div>
   <div class="hero-meta">
     <span>Budget remaining: R{{ "%.0f"|format(summary.monthly_budget_remaining_zar) }}</span>
@@ -29,14 +29,14 @@
     <span>Cap: R{{ "%.0f"|format(summary.monthly_budget_cap_zar) }}</span>
   </article>
   <article class="metric-card">
+    <p>Active Sprints</p>
+    <h2>{{ summary.active_validation_sprint_count }}</h2>
+    <span>One product at a time</span>
+  </article>
+  <article class="metric-card">
     <p>Due Gates</p>
     <h2>{{ summary.due_gates|length }}</h2>
     <span>Within 7 days</span>
-  </article>
-  <article class="metric-card">
-    <p>Active Experiments</p>
-    <h2>{{ summary.active_experiment_count }}</h2>
-    <span>Planned or running</span>
   </article>
   <article class="metric-card">
     <p>Sync Failures</p>
@@ -73,6 +73,48 @@
 
   <article class="panel">
     <div class="panel-header">
+      <h3>Active Validation Sprints</h3>
+    </div>
+    <ul class="stack">
+      {% for sprint in summary.active_validation_sprints %}
+      <li>
+        <strong><a href="/records/validation-sprints/{{ sprint.id }}">{{ sprint.sprint_name }}</a></strong>
+        <span>{{ sprint.status.value.replace("_", " ") }}</span>
+        <p>{{ sprint.primary_market.value.replace("_", " ") }} | Decision: {{ sprint.founder_decision.value.replace("_", " ") }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No active sprint</strong>
+        <p>No validation sprint is currently moving through the weekly loop.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Blocked Work Items</h3>
+    </div>
+    <ul class="stack">
+      {% for item in summary.blocked_work_items %}
+      <li>
+        <strong><a href="/records/work-items/{{ item.id }}">{{ item.title }}</a></strong>
+        <span>{{ item.priority.value }}</span>
+        <p>{{ item.blocked_reason or item.description }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No blocked work items</strong>
+        <p>The current sprint queue has no explicit blockers.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
       <h3>Due Gates</h3>
     </div>
     <ul class="stack">
@@ -86,6 +128,41 @@
       <li>
         <strong>No due gates</strong>
         <p>No pending or blocked approval gates are due in the next 7 days.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Last Decision</h3>
+      <span>{% if summary.last_decision %}{{ summary.last_decision.decided_on }}{% else %}none{% endif %}</span>
+    </div>
+    {% if summary.last_decision %}
+    <p><strong>{{ summary.last_decision.title }}</strong></p>
+    <p>{{ summary.last_decision.rationale }}</p>
+    {% else %}
+    <p>No decision log has been captured yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Recent Agent Runs</h3>
+    </div>
+    <ul class="stack compact">
+      {% for run in summary.recent_agent_runs %}
+      <li>
+        <strong><a href="/records/agent-runs/{{ run.id }}">{{ run.artifact_type.value.replace("_", " ") }}</a></strong>
+        <span>{{ run.run_status.value.replace("_", " ") }}</span>
+        <p>{{ run.summary }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No agent outputs logged</strong>
+        <p>Capture the latest agent evidence before closing the weekly review.</p>
       </li>
       {% endfor %}
     </ul>

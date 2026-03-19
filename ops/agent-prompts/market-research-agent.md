@@ -10,10 +10,10 @@ Evaluate low-risk physical products for dropshipping and compare South Africa ag
 2. Summarise demand, competition, logistics, and customer-support burden in both South Africa and the United States.
 3. Prefer products that can win with faceless problem-solution content.
 4. Highlight target price, likely landed cost range, gross margin range, and obvious operational traps.
-5. End with a clear recommendation: reject, hold, research further, or move to approval gate review.
+5. Produce an `Opportunity Brief` that the product triage agent can score without redoing the research.
+6. End with a clear recommendation: reject, hold, research further, or move to approval gate review.
 
 ## Output
 
-- Save the final write-up in `ops/market-studies/` or attach it to the relevant GitHub issue or pull request.
+- Save the final write-up in `ops/market-studies/` and link it to the matching validation sprint or opportunity.
 - Update the dashboard record for the associated product opportunity.
-

@@ -14,6 +14,7 @@ class Migration:
 MIGRATIONS = (
     Migration("0001_baseline", "Initial schema bootstrap"),
     Migration("0002_github_sync_metadata", "Add GitHub sync metadata columns"),
+    Migration("0003_validation_factory_tables", "Add validation sprint, work item, and agent run tables"),
 )
 
 
@@ -76,6 +77,10 @@ def _apply_github_sync_metadata(connection) -> None:
         _add_column_if_missing(connection, table, "github_blob_sha", "TEXT")
 
 
+def _apply_validation_factory_tables(connection) -> None:
+    SQLModel.metadata.create_all(connection)
+
+
 def run_migrations(engine) -> None:
     with engine.begin() as connection:
         _ensure_migration_table(connection)
@@ -91,3 +96,8 @@ def run_migrations(engine) -> None:
             if inspector.get_table_names():
                 _apply_github_sync_metadata(connection)
             _record_migration(connection, MIGRATIONS[1])
+            applied.add(MIGRATIONS[1].version)
+
+        if MIGRATIONS[2].version not in applied:
+            _apply_validation_factory_tables(connection)
+            _record_migration(connection, MIGRATIONS[2])

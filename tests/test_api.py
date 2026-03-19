@@ -15,7 +15,10 @@ def test_control_tower_snapshot(client):
     assert payload["monthly_budget_remaining_zar"] == 2720.0
     assert payload["open_gate_count"] == 2
     assert payload["active_experiment_count"] == 1
+    assert payload["active_validation_sprint_count"] == 1
     assert payload["top_opportunities"][0]["name"] == "Reusable Pet Hair Remover Roller"
+    assert payload["blocked_work_items"]
+    assert payload["recent_agent_runs"]
 
 
 def test_create_product_opportunity(client):
@@ -45,4 +48,3 @@ def test_create_product_opportunity(client):
     assert list_response.status_code == 200
     names = [item["name"] for item in list_response.json()]
     assert payload["name"] in names
-

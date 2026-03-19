@@ -14,9 +14,13 @@ from app.control_tower import build_control_tower_snapshot
 from app.database import get_session
 from app.github_sync import GitHubSyncService
 from app.models import (
+    Agent,
+    AgentRun,
+    AgentRunStatus,
     ApprovalGate,
-    DecisionStatus,
+    ArtifactType,
     Decision,
+    DecisionStatus,
     Experiment,
     FinanceSnapshot,
     Market,
@@ -24,10 +28,18 @@ from app.models import (
     MarketStudyStatus,
     ProductOpportunity,
     RiskLevel,
+    SprintDecision,
     Supplier,
     SupplierStatus,
+    ValidationSprint,
+    ValidationSprintStatus,
+    WorkItem,
+    WorkItemPriority,
+    WorkItemStatus,
 )
 from app.schemas import (
+    AgentRunCreate,
+    AgentRunUpdate,
     ApprovalGateCreate,
     ApprovalGateTransition,
     ApprovalGateUpdate,
@@ -45,20 +57,31 @@ from app.schemas import (
     ProductOpportunityUpdate,
     SupplierCreate,
     SupplierUpdate,
+    ValidationSprintCreate,
+    ValidationSprintTransition,
+    ValidationSprintUpdate,
+    WorkItemCreate,
+    WorkItemTransition,
+    WorkItemUpdate,
 )
 from app.services import (
     APPROVAL_GATE_TRANSITIONS,
     EXPERIMENT_TRANSITIONS,
     OPPORTUNITY_TRANSITIONS,
+    VALIDATION_SPRINT_TRANSITIONS,
+    WORK_ITEM_TRANSITIONS,
     apply_partial_update,
     get_record_or_404,
     get_sync_service,
     manual_sync,
     persist_and_maybe_sync,
     persist_record,
+    persist_validation_sprint,
     transition_approval_gate,
     transition_experiment,
     transition_product_opportunity,
+    transition_validation_sprint,
+    transition_work_item,
 )
 
 
@@ -242,6 +265,81 @@ RESOURCE_CONFIGS: dict[str, ResourceConfig] = {
         ),
         list_columns=(("title", "Title"), ("decision_type", "Type"), ("status", "Status"), ("sync_status", "Sync")),
     ),
+    "validation-sprints": ResourceConfig(
+        key="validation-sprints",
+        title="Validation Sprints",
+        model=ValidationSprint,
+        create_schema=ValidationSprintCreate,
+        update_schema=ValidationSprintUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("experiment_id", "Experiment", kind="select", source="experiments"),
+            FieldSpec("sprint_name", "Sprint Name", required=True),
+            FieldSpec("primary_market", "Primary Market", kind="select", required=True, options=enum_options(Market)),
+            FieldSpec("channel", "Channel", required=True),
+            FieldSpec("objective", "Objective", kind="textarea", required=True, rows=4),
+            FieldSpec("hypothesis", "Hypothesis", kind="textarea", required=True, rows=4),
+            FieldSpec("budget_cap_zar", "Budget Cap (ZAR)", kind="number", step="0.01"),
+            FieldSpec("organic_content_count_target", "Organic Content Target", kind="number", step="1"),
+            FieldSpec("micro_paid_test_enabled", "Micro Paid Test Enabled", kind="checkbox"),
+            FieldSpec("store_url", "Store URL"),
+            FieldSpec("success_criteria", "Success Criteria", kind="textarea", rows=4),
+            FieldSpec("review_summary", "Review Summary", kind="textarea", rows=4),
+            FieldSpec("founder_decision", "Founder Decision", kind="select", required=True, options=enum_options(SprintDecision)),
+            FieldSpec("sprint_start_on", "Sprint Start", kind="date"),
+            FieldSpec("sprint_end_on", "Sprint End", kind="date"),
+            FieldSpec("launched_at", "Launched At", kind="datetime-local"),
+            FieldSpec("reviewed_at", "Reviewed At", kind="datetime-local"),
+        ),
+        list_columns=(("sprint_name", "Sprint"), ("status", "Status"), ("founder_decision", "Decision"), ("sync_status", "Sync")),
+        transition_kind="validation-sprint",
+    ),
+    "work-items": ResourceConfig(
+        key="work-items",
+        title="Work Items",
+        model=WorkItem,
+        create_schema=WorkItemCreate,
+        update_schema=WorkItemUpdate,
+        fields=(
+            FieldSpec("title", "Title", required=True),
+            FieldSpec("description", "Description", kind="textarea", required=True, rows=4),
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("agent_id", "Agent", kind="select", source="agents"),
+            FieldSpec("owner_role", "Owner Role", required=True),
+            FieldSpec("artifact_type", "Artifact Type", kind="select", options=enum_options(ArtifactType)),
+            FieldSpec("priority", "Priority", kind="select", required=True, options=enum_options(WorkItemPriority)),
+            FieldSpec("requires_founder_approval", "Requires Founder Approval", kind="checkbox"),
+            FieldSpec("due_date", "Due Date", kind="date"),
+            FieldSpec("blocked_reason", "Blocked Reason", kind="textarea", rows=3),
+            FieldSpec("next_step", "Next Step", kind="textarea", rows=3),
+        ),
+        list_columns=(("title", "Title"), ("status", "Status"), ("priority", "Priority"), ("due_date", "Due")),
+        allow_sync=False,
+        transition_kind="work-item",
+    ),
+    "agent-runs": ResourceConfig(
+        key="agent-runs",
+        title="Agent Runs",
+        model=AgentRun,
+        create_schema=AgentRunCreate,
+        update_schema=AgentRunUpdate,
+        fields=(
+            FieldSpec("agent_id", "Agent", kind="select", required=True, source="agents"),
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("work_item_id", "Work Item", kind="select", source="work-items"),
+            FieldSpec("artifact_type", "Artifact Type", kind="select", required=True, options=enum_options(ArtifactType)),
+            FieldSpec("run_status", "Run Status", kind="select", required=True, options=enum_options(AgentRunStatus)),
+            FieldSpec("summary", "Summary", kind="textarea", required=True, rows=3),
+            FieldSpec("recommendation", "Recommendation", kind="textarea", rows=3),
+            FieldSpec("output_markdown", "Output Markdown", kind="textarea", required=True, rows=12),
+            FieldSpec("source_notes", "Source Notes", kind="textarea", rows=5),
+            FieldSpec("reviewed_by", "Reviewed By"),
+            FieldSpec("reviewed_at", "Reviewed At", kind="datetime-local"),
+        ),
+        list_columns=(("artifact_type", "Artifact"), ("run_status", "Status"), ("created_at", "Created"), ("sync_status", "Sync")),
+    ),
 }
 
 
@@ -257,6 +355,14 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
             return [(str(item.id), item.name) for item in session.exec(select(ProductOpportunity).order_by(ProductOpportunity.name)).all()]
         if source == "decisions":
             return [(str(item.id), item.title) for item in session.exec(select(Decision).order_by(Decision.title)).all()]
+        if source == "experiments":
+            return [(str(item.id), item.channel) for item in session.exec(select(Experiment).order_by(Experiment.created_at.desc())).all()]
+        if source == "agents":
+            return [(str(item.id), item.name) for item in session.exec(select(Agent).order_by(Agent.name)).all()]
+        if source == "validation-sprints":
+            return [(str(item.id), item.sprint_name) for item in session.exec(select(ValidationSprint).order_by(ValidationSprint.created_at.desc())).all()]
+        if source == "work-items":
+            return [(str(item.id), item.title) for item in session.exec(select(WorkItem).order_by(WorkItem.created_at.desc())).all()]
         return []
 
     def get_resource(resource_key: str) -> ResourceConfig:
@@ -271,6 +377,11 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
             return session.exec(select(model).order_by(model.score.desc(), model.created_at.desc())).all()
         if model is FinanceSnapshot:
             return session.exec(select(model).order_by(model.recorded_on.desc())).all()
+        if model is WorkItem:
+            items = session.exec(select(model).order_by(model.created_at.desc())).all()
+            priority_rank = {WorkItemPriority.HIGH: 0, WorkItemPriority.MEDIUM: 1, WorkItemPriority.LOW: 2}
+            items.sort(key=lambda item: (priority_rank[item.priority], item.due_date or date.max, item.created_at))
+            return items
         if hasattr(model, "created_at"):
             return session.exec(select(model).order_by(model.created_at.desc())).all()
         return session.exec(select(model)).all()
@@ -375,7 +486,9 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         try:
             payload = await parse_payload(request, resource, resource.create_schema)
             record = resource.model.model_validate(payload)
-            if resource.allow_sync:
+            if resource.model is ValidationSprint:
+                record, _ = persist_validation_sprint(session, record, sync_service)
+            elif resource.allow_sync:
                 record, _ = persist_and_maybe_sync(session, record, sync_service)
             else:
                 record = persist_record(session, record)
@@ -456,12 +569,21 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         try:
             if resource.transition_kind == "opportunity":
                 transition_product_opportunity(record, OpportunityTransition(status=target).status)
+                persist_and_maybe_sync(session, record, sync_service)
             elif resource.transition_kind == "experiment":
                 transition_experiment(record, ExperimentTransition(status=target).status)
+                persist_and_maybe_sync(session, record, sync_service)
             elif resource.transition_kind == "approval-gate":
                 payload = ApprovalGateTransition(gate_status=target, notes=notes)
                 transition_approval_gate(record, payload.gate_status, payload.notes)
-            persist_and_maybe_sync(session, record, sync_service)
+                persist_and_maybe_sync(session, record, sync_service)
+            elif resource.transition_kind == "validation-sprint":
+                transition_validation_sprint(session, record, ValidationSprintTransition(status=target).status)
+                persist_and_maybe_sync(session, record, sync_service)
+            elif resource.transition_kind == "work-item":
+                payload = WorkItemTransition(status=target, blocked_reason=notes)
+                transition_work_item(record, payload.status, payload.blocked_reason)
+                persist_record(session, record)
         except Exception as exc:
             return RedirectResponse(
                 url=f"/records/{resource.key}/{record.id}?message={quote(str(exc))}",
@@ -479,8 +601,12 @@ def transition_actions(resource: ResourceConfig, record) -> list[dict[str, str]]
         options = OPPORTUNITY_TRANSITIONS.get(record.status, set())
     elif resource.transition_kind == "experiment":
         options = EXPERIMENT_TRANSITIONS.get(record.status, set())
-    else:
+    elif resource.transition_kind == "approval-gate":
         options = APPROVAL_GATE_TRANSITIONS.get(record.gate_status, set())
+    elif resource.transition_kind == "validation-sprint":
+        options = VALIDATION_SPRINT_TRANSITIONS.get(record.status, set())
+    else:
+        options = WORK_ITEM_TRANSITIONS.get(record.status, set())
     return [{"value": option.value, "label": option.value.replace("_", " ").title()} for option in options]
 
 

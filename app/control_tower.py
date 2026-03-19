@@ -4,6 +4,7 @@ from sqlmodel import Session, select
 
 from app.models import (
     Agent,
+    AgentRun,
     AgentStatus,
     ApprovalGate,
     Decision,
@@ -16,17 +17,26 @@ from app.models import (
     ProductOpportunity,
     Supplier,
     SyncStatus,
+    ValidationSprint,
+    ValidationSprintStatus,
+    WorkItem,
+    WorkItemPriority,
+    WorkItemStatus,
     Workflow,
     WorkflowStatus,
 )
 from app.schemas import (
     AgentRead,
+    AgentRunRead,
     ApprovalGateRead,
     ControlTowerSnapshot,
+    DecisionRead,
     FinanceSnapshotRead,
     NextActionRead,
     ProductOpportunityRead,
     SyncFailureRead,
+    ValidationSprintRead,
+    WorkItemRead,
     WorkflowRead,
 )
 
@@ -37,7 +47,15 @@ SYNC_FAILURE_MODELS = (
     ("experiment", "experiments", Experiment),
     ("approval gate", "approval-gates", ApprovalGate),
     ("decision", "decisions", Decision),
+    ("validation sprint", "validation-sprints", ValidationSprint),
+    ("agent run", "agent-runs", AgentRun),
 )
+
+PRIORITY_RANK = {
+    WorkItemPriority.HIGH: 0,
+    WorkItemPriority.MEDIUM: 1,
+    WorkItemPriority.LOW: 2,
+}
 
 
 def build_sync_failures(session: Session) -> list[SyncFailureRead]:
@@ -45,7 +63,13 @@ def build_sync_failures(session: Session) -> list[SyncFailureRead]:
     for resource_type, resource_key, model in SYNC_FAILURE_MODELS:
         records = session.exec(select(model).where(model.sync_status == SyncStatus.SYNC_FAILED)).all()
         for record in records:
-            title = getattr(record, "name", None) or getattr(record, "title", None) or getattr(record, "gate_name", None)
+            title = (
+                getattr(record, "name", None)
+                or getattr(record, "title", None)
+                or getattr(record, "gate_name", None)
+                or getattr(record, "sprint_name", None)
+                or getattr(record, "summary", None)
+            )
             items.append(
                 SyncFailureRead(
                     resource_type=resource_type,
@@ -60,13 +84,25 @@ def build_sync_failures(session: Session) -> list[SyncFailureRead]:
 
 def build_next_action_queue(
     *,
+    actionable_work_items: list[WorkItem],
+    blocked_work_items: list[WorkItem],
     due_gates: list[ApprovalGate],
     sync_failures: list[SyncFailureRead],
     budget_warning: str | None,
     top_opportunities: list[ProductOpportunity],
-    active_experiment_count: int,
+    active_validation_sprints: list[ValidationSprint],
 ) -> list[NextActionRead]:
     queue: list[NextActionRead] = []
+
+    for item in blocked_work_items[:3]:
+        queue.append(
+            NextActionRead(
+                title=f"Unblock: {item.title}",
+                detail=item.blocked_reason or item.description,
+                href=f"/records/work-items/{item.id}",
+                priority="high",
+            )
+        )
 
     for failure in sync_failures[:3]:
         queue.append(
@@ -98,29 +134,28 @@ def build_next_action_queue(
             )
         )
 
-    if active_experiment_count == 0 and top_opportunities:
+    for item in actionable_work_items[:4]:
+        queue.append(
+            NextActionRead(
+                title=item.title,
+                detail=item.next_step or item.description,
+                href=f"/records/work-items/{item.id}",
+                priority=item.priority.value,
+            )
+        )
+
+    if not active_validation_sprints and top_opportunities:
         lead = top_opportunities[0]
         queue.append(
             NextActionRead(
-                title=f"Move {lead.name} toward first test",
-                detail="No active experiments are running. Push the strongest opportunity through the next approval gate.",
+                title=f"Start a validation sprint for {lead.name}",
+                detail="No active sprint is moving through the 1-product factory. Convert the strongest opportunity into the next sprint.",
                 href=f"/records/product-opportunities/{lead.id}",
                 priority="medium",
             )
         )
 
-    if not queue and top_opportunities:
-        lead = top_opportunities[0]
-        queue.append(
-            NextActionRead(
-                title=f"Refresh evidence for {lead.name}",
-                detail="Update research, supplier notes, or experiment economics so the weekly review has fresh signal.",
-                href=f"/records/product-opportunities/{lead.id}",
-                priority="medium",
-            )
-        )
-
-    return queue[:6]
+    return queue[:8]
 
 
 def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
@@ -143,12 +178,35 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         .where(ApprovalGate.due_date <= due_cutoff)
         .order_by(ApprovalGate.due_date.asc())
     ).all()
-    active_agents = session.exec(
-        select(Agent).where(Agent.status == AgentStatus.ACTIVE).order_by(Agent.name)
-    ).all()
+    active_agents = session.exec(select(Agent).where(Agent.status == AgentStatus.ACTIVE).order_by(Agent.name)).all()
     active_workflows = session.exec(
         select(Workflow).where(Workflow.status == WorkflowStatus.ACTIVE).order_by(Workflow.name)
     ).all()
+    active_validation_sprints = session.exec(
+        select(ValidationSprint)
+        .where(ValidationSprint.status.notin_([ValidationSprintStatus.COMPLETED, ValidationSprintStatus.KILLED]))
+        .order_by(ValidationSprint.created_at.desc())
+    ).all()
+    blocked_work_items = session.exec(
+        select(WorkItem)
+        .where(WorkItem.status == WorkItemStatus.BLOCKED)
+        .order_by(WorkItem.updated_at.desc())
+    ).all()
+    actionable_work_items = session.exec(
+        select(WorkItem)
+        .where(WorkItem.status.in_([WorkItemStatus.TODO, WorkItemStatus.IN_PROGRESS]))
+        .order_by(WorkItem.created_at.asc())
+    ).all()
+    actionable_work_items.sort(
+        key=lambda item: (
+            PRIORITY_RANK[item.priority],
+            item.due_date or date.max,
+            0 if item.requires_founder_approval else 1,
+            item.created_at,
+        )
+    )
+    recent_agent_runs = session.exec(select(AgentRun).order_by(AgentRun.created_at.desc()).limit(5)).all()
+    last_decision = session.exec(select(Decision).order_by(Decision.decided_on.desc(), Decision.created_at.desc())).first()
 
     active_experiment_count = len(
         session.exec(
@@ -176,11 +234,7 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
     budget_used = 0.0
     budget_cap = 0.0
     if latest_finance:
-        budget_used = (
-            latest_finance.ad_spend_zar
-            + latest_finance.software_spend_zar
-            + latest_finance.sample_spend_zar
-        )
+        budget_used = latest_finance.ad_spend_zar + latest_finance.software_spend_zar + latest_finance.sample_spend_zar
         budget_cap = latest_finance.monthly_budget_cap_zar
 
     budget_warning = None
@@ -193,11 +247,13 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
 
     sync_failures = build_sync_failures(session)
     next_action_queue = build_next_action_queue(
+        actionable_work_items=actionable_work_items,
+        blocked_work_items=blocked_work_items,
         due_gates=due_gates,
         sync_failures=sync_failures,
         budget_warning=budget_warning,
         top_opportunities=top_opportunities,
-        active_experiment_count=active_experiment_count,
+        active_validation_sprints=active_validation_sprints,
     )
 
     return ControlTowerSnapshot(
@@ -206,6 +262,7 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         monthly_spend_used_zar=budget_used,
         monthly_budget_remaining_zar=max(budget_cap - budget_used, 0.0),
         active_experiment_count=active_experiment_count,
+        active_validation_sprint_count=len(active_validation_sprints),
         live_product_count=live_product_count,
         research_candidate_count=research_candidate_count,
         open_gate_count=len(open_gates),
@@ -213,9 +270,13 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         top_opportunities=[ProductOpportunityRead.model_validate(item) for item in top_opportunities],
         open_gates=[ApprovalGateRead.model_validate(item) for item in open_gates],
         due_gates=[ApprovalGateRead.model_validate(item) for item in due_gates],
+        active_validation_sprints=[ValidationSprintRead.model_validate(item) for item in active_validation_sprints],
+        blocked_work_items=[WorkItemRead.model_validate(item) for item in blocked_work_items],
+        recent_agent_runs=[AgentRunRead.model_validate(item) for item in recent_agent_runs],
         active_agents=[AgentRead.model_validate(item) for item in active_agents],
         active_workflows=[WorkflowRead.model_validate(item) for item in active_workflows],
         sync_failures=sync_failures,
         next_action_queue=next_action_queue,
+        last_decision=DecisionRead.model_validate(last_decision) if last_decision else None,
         budget_warning=budget_warning,
     )

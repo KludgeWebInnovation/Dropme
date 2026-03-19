@@ -10,6 +10,7 @@ This repository is the operating system for a self-funded dropshipping business.
 - Research both South Africa and the United States before locking the launch market.
 - Stay focused on low-risk physical products, organic-first acquisition, and small paid tests.
 - Build long-term operating leverage through process, scorecards, workflows, and decision logs.
+- Run a one-product validation factory before trying to build a wider brand portfolio.
 
 ## Quick Start
 
@@ -45,6 +46,15 @@ set GITHUB_BRANCH=main
 - `ops/`: Strategy docs, scorecards, agent prompts, decision logs, workflows, reporting templates, and operating templates.
 - `.github/`: GitHub issue forms and pull-request templates so GitHub acts as the operating record.
 
+## Validation Factory
+
+The current app supports:
+
+- `Validation Sprints`: one 14-day store plus organic test cycle tied to one product.
+- `Work Items`: the founder and agent queue for research, triage, supplier validation, offer, creative, and weekly review.
+- `Agent Runs`: reviewable agent outputs that sync back to GitHub as markdown artifacts.
+- `6 core agents`: market research, product triage, supplier and unit economics, offer and positioning, creative brief, and weekly control tower.
+
 ## Core Endpoints
 
 - `GET /dashboard`: internal HTML control tower.
@@ -53,6 +63,9 @@ set GITHUB_BRANCH=main
 - `GET /health`: health check.
 - `GET /api/v1/control-tower`: JSON operating summary.
 - `GET/PATCH/POST /api/v1/*`: detail, update, transition, and manual sync endpoints for the founder-managed records.
+- `GET/PATCH/POST /api/v1/validation-sprints/*`: sprint planning and active-sprint routing.
+- `GET/PATCH/POST /api/v1/work-items/*`: founder and agent queue management.
+- `GET/PATCH/POST /api/v1/agent-runs/*`: reviewable agent output logging with GitHub writeback.
 
 ## Operating Rule
 

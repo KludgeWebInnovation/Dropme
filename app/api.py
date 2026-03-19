@@ -6,9 +6,25 @@ from sqlmodel import Session, select
 from app.control_tower import build_control_tower_snapshot
 from app.database import get_session
 from app.github_sync import GitHubSyncService
-from app.models import Agent, ApprovalGate, Decision, Experiment, FinanceSnapshot, MarketStudy, ProductOpportunity, Supplier, Workflow
+from app.models import (
+    Agent,
+    AgentRun,
+    ApprovalGate,
+    Decision,
+    Experiment,
+    FinanceSnapshot,
+    MarketStudy,
+    ProductOpportunity,
+    Supplier,
+    ValidationSprint,
+    WorkItem,
+    Workflow,
+)
 from app.schemas import (
     AgentRead,
+    AgentRunCreate,
+    AgentRunRead,
+    AgentRunUpdate,
     ApprovalGateCreate,
     ApprovalGateRead,
     ApprovalGateTransition,
@@ -35,6 +51,14 @@ from app.schemas import (
     SupplierCreate,
     SupplierRead,
     SupplierUpdate,
+    ValidationSprintCreate,
+    ValidationSprintRead,
+    ValidationSprintTransition,
+    ValidationSprintUpdate,
+    WorkItemCreate,
+    WorkItemRead,
+    WorkItemTransition,
+    WorkItemUpdate,
     WorkflowRead,
 )
 from app.services import (
@@ -44,9 +68,12 @@ from app.services import (
     manual_sync,
     persist_and_maybe_sync,
     persist_record,
+    persist_validation_sprint,
     transition_approval_gate,
     transition_experiment,
     transition_product_opportunity,
+    transition_validation_sprint,
+    transition_work_item,
 )
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -333,6 +360,122 @@ def patch_decision(record_id: int, payload: DecisionUpdate, session: SessionDep,
 def sync_decision(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
     decision = get_record_or_404(session, Decision, record_id)
     return to_sync_response(manual_sync(session, decision, sync_service))
+
+
+@router.get("/validation-sprints", response_model=list[ValidationSprintRead])
+def list_validation_sprints(session: SessionDep):
+    return session.exec(select(ValidationSprint).order_by(ValidationSprint.created_at.desc())).all()
+
+
+@router.post("/validation-sprints", response_model=ValidationSprintRead, status_code=status.HTTP_201_CREATED)
+def create_validation_sprint(payload: ValidationSprintCreate, session: SessionDep, sync_service: SyncServiceDep):
+    sprint = ValidationSprint.model_validate(payload)
+    record, _ = persist_validation_sprint(session, sprint, sync_service)
+    return record
+
+
+@router.get("/validation-sprints/{record_id}", response_model=ValidationSprintRead)
+def get_validation_sprint(record_id: int, session: SessionDep):
+    return get_record_or_404(session, ValidationSprint, record_id)
+
+
+@router.patch("/validation-sprints/{record_id}", response_model=ValidationSprintRead)
+def patch_validation_sprint(
+    record_id: int,
+    payload: ValidationSprintUpdate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    sprint = get_record_or_404(session, ValidationSprint, record_id)
+    apply_partial_update(sprint, payload)
+    record, _ = persist_and_maybe_sync(session, sprint, sync_service)
+    return record
+
+
+@router.post("/validation-sprints/{record_id}/transition", response_model=ValidationSprintRead)
+def transition_validation_sprint_route(
+    record_id: int,
+    payload: ValidationSprintTransition,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    sprint = get_record_or_404(session, ValidationSprint, record_id)
+    transition_validation_sprint(session, sprint, payload.status)
+    record, _ = persist_and_maybe_sync(session, sprint, sync_service)
+    return record
+
+
+@router.post("/validation-sprints/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_validation_sprint(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    sprint = get_record_or_404(session, ValidationSprint, record_id)
+    return to_sync_response(manual_sync(session, sprint, sync_service))
+
+
+@router.get("/work-items", response_model=list[WorkItemRead])
+def list_work_items(session: SessionDep):
+    return session.exec(select(WorkItem).order_by(WorkItem.created_at.desc())).all()
+
+
+@router.post("/work-items", response_model=WorkItemRead, status_code=status.HTTP_201_CREATED)
+def create_work_item(payload: WorkItemCreate, session: SessionDep):
+    work_item = WorkItem.model_validate(payload)
+    return persist_record(session, work_item)
+
+
+@router.get("/work-items/{record_id}", response_model=WorkItemRead)
+def get_work_item(record_id: int, session: SessionDep):
+    return get_record_or_404(session, WorkItem, record_id)
+
+
+@router.patch("/work-items/{record_id}", response_model=WorkItemRead)
+def patch_work_item(record_id: int, payload: WorkItemUpdate, session: SessionDep):
+    work_item = get_record_or_404(session, WorkItem, record_id)
+    apply_partial_update(work_item, payload)
+    return persist_record(session, work_item)
+
+
+@router.post("/work-items/{record_id}/transition", response_model=WorkItemRead)
+def transition_work_item_route(record_id: int, payload: WorkItemTransition, session: SessionDep):
+    work_item = get_record_or_404(session, WorkItem, record_id)
+    transition_work_item(work_item, payload.status, payload.blocked_reason)
+    return persist_record(session, work_item)
+
+
+@router.post("/work-items/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_work_item(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    work_item = get_record_or_404(session, WorkItem, record_id)
+    return to_sync_response(manual_sync(session, work_item, sync_service))
+
+
+@router.get("/agent-runs", response_model=list[AgentRunRead])
+def list_agent_runs(session: SessionDep):
+    return session.exec(select(AgentRun).order_by(AgentRun.created_at.desc())).all()
+
+
+@router.post("/agent-runs", response_model=AgentRunRead, status_code=status.HTTP_201_CREATED)
+def create_agent_run(payload: AgentRunCreate, session: SessionDep, sync_service: SyncServiceDep):
+    run = AgentRun.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, run, sync_service)
+    return record
+
+
+@router.get("/agent-runs/{record_id}", response_model=AgentRunRead)
+def get_agent_run(record_id: int, session: SessionDep):
+    return get_record_or_404(session, AgentRun, record_id)
+
+
+@router.patch("/agent-runs/{record_id}", response_model=AgentRunRead)
+def patch_agent_run(record_id: int, payload: AgentRunUpdate, session: SessionDep, sync_service: SyncServiceDep):
+    run = get_record_or_404(session, AgentRun, record_id)
+    apply_partial_update(run, payload)
+    record, _ = persist_and_maybe_sync(session, run, sync_service)
+    return record
+
+
+@router.post("/agent-runs/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_agent_run(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    run = get_record_or_404(session, AgentRun, record_id)
+    return to_sync_response(manual_sync(session, run, sync_service))
 
 
 @router.get("/agents", response_model=list[AgentRead])

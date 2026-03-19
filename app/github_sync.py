@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.config import Settings, get_settings
 from app.control_tower import build_control_tower_snapshot
 from app.models import (
+    Agent,
+    AgentRun,
     ApprovalGate,
     Decision,
     Experiment,
@@ -21,6 +23,8 @@ from app.models import (
     ProductOpportunity,
     Supplier,
     SyncStatus,
+    ValidationSprint,
+    WorkItem,
     utc_now,
 )
 
@@ -303,6 +307,96 @@ def render_decision_markdown(decision: Decision, opportunity: ProductOpportunity
     return FileSyncPayload(path=path, content=content, message=f"Sync decision #{decision.id}")
 
 
+def render_validation_sprint_markdown(
+    sprint: ValidationSprint,
+    opportunity: ProductOpportunity | None,
+    work_items: list[WorkItem],
+) -> FileSyncPayload:
+    path = f"ops/validation-sprints/generated/{sprint.id:04d}-{slugify(sprint.sprint_name)}.md"
+    lines = [
+        "# Validation Sprint Plan",
+        "",
+        f"- Sprint: {sprint.sprint_name}",
+        f"- Product: {opportunity.name if opportunity else 'Unknown'}",
+        f"- Market: {sprint.primary_market.value}",
+        f"- Channel: {sprint.channel}",
+        f"- Status: {sprint.status.value}",
+        f"- Founder decision: {sprint.founder_decision.value}",
+        f"- Budget cap (ZAR): {sprint.budget_cap_zar}",
+        f"- Organic content target: {sprint.organic_content_count_target}",
+        f"- Micro paid test enabled: {sprint.micro_paid_test_enabled}",
+        f"- Start date: {sprint.sprint_start_on}",
+        f"- End date: {sprint.sprint_end_on}",
+        f"- Store URL: {sprint.store_url or 'TBD'}",
+        "",
+        "## Objective",
+        "",
+        sprint.objective,
+        "",
+        "## Hypothesis",
+        "",
+        sprint.hypothesis,
+        "",
+        "## Success Criteria",
+        "",
+        sprint.success_criteria or "Define explicit kill, iterate, and continue thresholds before launch.",
+        "",
+        "## Work Items",
+        "",
+    ]
+    if work_items:
+        for item in work_items:
+            lines.append(f"- [{item.status.value}] {item.title} ({item.priority.value})")
+    else:
+        lines.append("- No work items linked yet.")
+    lines.extend(
+        [
+            "",
+            "## Review Summary",
+            "",
+            sprint.review_summary or "No review summary yet.",
+        ]
+    )
+    return FileSyncPayload(path=path, content="\n".join(lines), message=f"Sync validation sprint #{sprint.id}")
+
+
+def render_agent_run_markdown(
+    run: AgentRun,
+    agent: Agent | None,
+    opportunity: ProductOpportunity | None,
+    sprint: ValidationSprint | None,
+    work_item: WorkItem | None,
+) -> FileSyncPayload:
+    agent_slug = slugify(agent.name if agent else "agent")
+    product_slug = slugify(opportunity.name if opportunity else "general")
+    path = f"ops/agent-runs/generated/{run.artifact_type.value}/{run.id:04d}-{agent_slug}-{product_slug}.md"
+    content = f"""# Agent Run
+
+- Agent: {agent.name if agent else 'Unknown'}
+- Artifact type: {run.artifact_type.value}
+- Status: {run.run_status.value}
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Validation sprint: {sprint.sprint_name if sprint else 'None'}
+- Work item: {work_item.title if work_item else 'None'}
+- Recommendation: {run.recommendation or 'No recommendation provided.'}
+- Reviewed by: {run.reviewed_by or 'Unreviewed'}
+- Reviewed at: {run.reviewed_at}
+
+## Summary
+
+{run.summary}
+
+## Output
+
+{run.output_markdown}
+
+## Source Notes
+
+{run.source_notes or 'No source notes recorded.'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync agent run #{run.id}")
+
+
 def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
     snapshot = build_control_tower_snapshot(session)
     review_date = date.today().isoformat()
@@ -320,12 +414,27 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
         "",
         f"- Top opportunity: {top_name}",
         f"- Active experiments: {snapshot.active_experiment_count}",
+        f"- Active validation sprints: {snapshot.active_validation_sprint_count}",
         f"- Open approval gates: {snapshot.open_gate_count}",
         f"- Sync failures: {len(snapshot.sync_failures)}",
         "",
-        "## Next Actions",
+        "## Active Validation Sprints",
         "",
     ]
+    if snapshot.active_validation_sprints:
+        for sprint in snapshot.active_validation_sprints:
+            lines.append(
+                f"- {sprint.sprint_name}: {sprint.status.value} in {sprint.primary_market.value} with founder decision {sprint.founder_decision.value}"
+            )
+    else:
+        lines.append("- No active validation sprints.")
+    lines.extend(["", "## Blocked Work Items", ""])
+    if snapshot.blocked_work_items:
+        for item in snapshot.blocked_work_items:
+            lines.append(f"- {item.title}: {item.blocked_reason or item.description}")
+    else:
+        lines.append("- No blocked work items.")
+    lines.extend(["", "## Next Actions", ""])
     if snapshot.next_action_queue:
         for item in snapshot.next_action_queue:
             lines.append(f"- {item.title}: {item.detail}")
@@ -337,6 +446,11 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
             lines.append(f"- {gate.gate_name} ({gate.gate_status.value}) due {gate.due_date}")
     else:
         lines.append("- No due gates in the next 7 days.")
+    lines.extend(["", "## Last Decision", ""])
+    if snapshot.last_decision:
+        lines.append(f"- {snapshot.last_decision.title}: {snapshot.last_decision.rationale}")
+    else:
+        lines.append("- No decision logged yet.")
     return FileSyncPayload(path=path, content="\n".join(lines), message=f"Sync weekly operating review {review_date}")
 
 
@@ -353,6 +467,10 @@ def get_resource_type(record: Any) -> str:
         return "approval gate"
     if isinstance(record, Decision):
         return "decision"
+    if isinstance(record, ValidationSprint):
+        return "validation sprint"
+    if isinstance(record, AgentRun):
+        return "agent run"
     return "record"
 
 
@@ -410,6 +528,31 @@ class GitHubSyncService:
                 payload = render_decision_markdown(
                     record,
                     session.get(ProductOpportunity, record.product_opportunity_id) if record.product_opportunity_id else None,
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, ValidationSprint):
+                work_items = session.exec(
+                    select(WorkItem)
+                    .where(WorkItem.validation_sprint_id == record.id)
+                    .order_by(WorkItem.due_date.asc(), WorkItem.created_at.asc())
+                ).all()
+                payload = render_validation_sprint_markdown(
+                    record,
+                    session.get(ProductOpportunity, record.product_opportunity_id),
+                    work_items,
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, AgentRun):
+                payload = render_agent_run_markdown(
+                    record,
+                    session.get(Agent, record.agent_id),
+                    session.get(ProductOpportunity, record.product_opportunity_id) if record.product_opportunity_id else None,
+                    session.get(ValidationSprint, record.validation_sprint_id) if record.validation_sprint_id else None,
+                    session.get(WorkItem, record.work_item_id) if record.work_item_id else None,
                 )
                 result = client.upsert_file(payload, record.github_blob_sha)
                 record.github_path = result.path
