@@ -14,6 +14,8 @@ Prepare the founder's weekly operating review using the dashboard plus the repos
 6. Route the sprint to one explicit decision: `kill`, `iterate`, or `continue`.
 7. Keep recommendations practical for a founder with 5-10 hours per week.
 8. Do not recommend scale until economics and quality evidence are healthy.
+9. Show evidence freshness, stale-source risk, and the latest evidence-backed recommendation in the founder cockpit.
+10. Treat recommendations without linked evidence as incomplete, especially for market and supplier calls.
 
 ## Output
 

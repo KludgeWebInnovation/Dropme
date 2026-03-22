@@ -62,6 +62,21 @@
     <p><strong>Competition:</strong> {{ market_summary.south_africa_study.competition_summary }}</p>
     <p><strong>Logistics:</strong> {{ market_summary.south_africa_study.logistics_summary }}</p>
     <p><strong>Recommendation:</strong> {{ market_summary.south_africa_study.recommendation }}</p>
+    <h4>Linked Evidence</h4>
+    <ul class="stack compact">
+      {% for item in market_summary.south_africa_evidence %}
+      <li>
+        <strong><a href="/records/evidence-items/{{ item.id }}">{{ item.source_title or "Evidence item" }}</a></strong>
+        <span>{{ item.capture_status.value.replace("_", " ") }}</span>
+        <p>{{ item.extracted_summary or item.structured_notes or "No summary yet." }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No evidence items</strong>
+        <p>Capture direct South Africa evidence before final approval.</p>
+      </li>
+      {% endfor %}
+    </ul>
     {% else %}
     <p>No South Africa study is linked yet.</p>
     {% endif %}
@@ -77,6 +92,21 @@
     <p><strong>Competition:</strong> {{ market_summary.united_states_study.competition_summary }}</p>
     <p><strong>Logistics:</strong> {{ market_summary.united_states_study.logistics_summary }}</p>
     <p><strong>Recommendation:</strong> {{ market_summary.united_states_study.recommendation }}</p>
+    <h4>Linked Evidence</h4>
+    <ul class="stack compact">
+      {% for item in market_summary.united_states_evidence %}
+      <li>
+        <strong><a href="/records/evidence-items/{{ item.id }}">{{ item.source_title or "Evidence item" }}</a></strong>
+        <span>{{ item.capture_status.value.replace("_", " ") }}</span>
+        <p>{{ item.extracted_summary or item.structured_notes or "No summary yet." }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No evidence items</strong>
+        <p>Capture direct United States evidence before changing the market recommendation.</p>
+      </li>
+      {% endfor %}
+    </ul>
     {% else %}
     <p>No United States study is linked yet.</p>
     {% endif %}
@@ -87,8 +117,23 @@
   <article class="panel">
     <div class="panel-header">
       <h3>Supplier Evidence</h3>
-      <span>{{ market_summary.supplier_options|length }}</span>
+      <span>{{ market_summary.supplier_evidence|length }}</span>
     </div>
+    <ul class="stack compact">
+      {% for item in market_summary.supplier_evidence %}
+      <li>
+        <strong><a href="/records/evidence-items/{{ item.id }}">{{ item.source_title or "Supplier evidence" }}</a></strong>
+        <span>{{ item.capture_status.value.replace("_", " ") }}</span>
+        <p>{{ item.extracted_summary or item.structured_notes or "No summary yet." }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No supplier evidence</strong>
+        <p>Capture a supplier page or quote before locking the market decision.</p>
+      </li>
+      {% endfor %}
+    </ul>
+    <h4>Supplier Records</h4>
     <ul class="stack compact">
       {% for item in market_summary.supplier_options %}
       <li>

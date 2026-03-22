@@ -18,6 +18,7 @@ from app.control_tower import (
     build_validation_pipeline_snapshot,
 )
 from app.database import get_session
+from app.evidence_fetch import EvidenceFetchError, EvidenceFetchService
 from app.github_sync import GitHubSyncService
 from app.models import (
     Agent,
@@ -27,8 +28,12 @@ from app.models import (
     ArtifactType,
     Decision,
     DecisionStatus,
+    EvidenceCaptureStatus,
+    EvidenceItem,
+    EvidenceKind,
     Experiment,
     FinanceSnapshot,
+    FounderVerdict,
     LaunchReadinessChecklist,
     LaunchReadinessStatus,
     Market,
@@ -60,6 +65,8 @@ from app.schemas import (
     ApprovalGateUpdate,
     DecisionCreate,
     DecisionUpdate,
+    EvidenceItemCreate,
+    EvidenceItemUpdate,
     ExperimentCreate,
     ExperimentTransition,
     ExperimentUpdate,
@@ -97,6 +104,7 @@ from app.services import (
     get_record_or_404,
     get_sync_service,
     manual_sync,
+    persist_agent_run_and_maybe_sync,
     persist_and_maybe_sync,
     persist_record,
     persist_validation_sprint,
@@ -355,13 +363,50 @@ RESOURCE_CONFIGS: dict[str, ResourceConfig] = {
             FieldSpec("artifact_type", "Artifact Type", kind="select", required=True, options=enum_options(ArtifactType)),
             FieldSpec("run_status", "Run Status", kind="select", required=True, options=enum_options(AgentRunStatus)),
             FieldSpec("summary", "Summary", kind="textarea", required=True, rows=3),
+            FieldSpec("conclusion", "Conclusion", kind="textarea", rows=3),
+            FieldSpec("key_evidence_bullets", "Key Evidence Bullets", kind="textarea", rows=4),
+            FieldSpec("tradeoffs", "Tradeoffs", kind="textarea", rows=4),
+            FieldSpec("confidence_score", "Confidence Score", kind="number", step="0.01"),
+            FieldSpec("freshness_warning", "Freshness Warning", kind="textarea", rows=3),
+            FieldSpec("recommended_next_action", "Recommended Next Action", kind="textarea", rows=3),
             FieldSpec("recommendation", "Recommendation", kind="textarea", rows=3),
+            FieldSpec("evidence_item_ids", "Evidence Items", kind="multiselect", source="evidence-items"),
             FieldSpec("output_markdown", "Output Markdown", kind="textarea", required=True, rows=12),
             FieldSpec("source_notes", "Source Notes", kind="textarea", rows=5),
             FieldSpec("reviewed_by", "Reviewed By"),
             FieldSpec("reviewed_at", "Reviewed At", kind="datetime-local"),
         ),
         list_columns=(("artifact_type", "Artifact"), ("run_status", "Status"), ("created_at", "Created"), ("sync_status", "Sync")),
+    ),
+    "evidence-items": ResourceConfig(
+        key="evidence-items",
+        title="Evidence Items",
+        model=EvidenceItem,
+        create_schema=EvidenceItemCreate,
+        update_schema=EvidenceItemUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("evidence_kind", "Evidence Kind", kind="select", required=True, options=enum_options(EvidenceKind)),
+            FieldSpec("target_market", "Target Market", kind="select", options=enum_options(Market)),
+            FieldSpec("source_url", "Source URL"),
+            FieldSpec("canonical_url", "Canonical URL"),
+            FieldSpec("source_title", "Source Title"),
+            FieldSpec("source_domain", "Source Domain"),
+            FieldSpec("capture_status", "Capture Status", kind="select", required=True, options=enum_options(EvidenceCaptureStatus)),
+            FieldSpec("captured_at", "Captured At", kind="datetime-local"),
+            FieldSpec("last_fetched_at", "Last Fetched At", kind="datetime-local"),
+            FieldSpec("freshness_date", "Freshness Date", kind="date"),
+            FieldSpec("meta_description", "Meta Description", kind="textarea", rows=3),
+            FieldSpec("structured_notes", "Structured Notes", kind="textarea", rows=4),
+            FieldSpec("extracted_summary", "Extracted Summary", kind="textarea", rows=5),
+            FieldSpec("price_signal_zar", "Price Signal (ZAR)", kind="number", step="0.01"),
+            FieldSpec("shipping_signal", "Shipping Signal", kind="textarea", rows=3),
+            FieldSpec("moq_units", "MOQ Units", kind="number", step="1"),
+            FieldSpec("supplier_lead_time_days", "Supplier Lead Time (days)", kind="number", step="1"),
+            FieldSpec("founder_verdict", "Founder Verdict", kind="select", options=enum_options(FounderVerdict)),
+        ),
+        list_columns=(("source_title", "Title"), ("evidence_kind", "Kind"), ("capture_status", "Status"), ("sync_status", "Sync")),
     ),
     "market-decision-packs": ResourceConfig(
         key="market-decision-packs",
@@ -503,6 +548,9 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         if source == "site-build-specs":
             records = session.exec(select(SiteBuildSpec).order_by(SiteBuildSpec.created_at.desc())).all()
             return [(str(item.id), item.build_name) for item in records]
+        if source == "evidence-items":
+            records = session.exec(select(EvidenceItem).order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())).all()
+            return [(str(item.id), item.source_title or item.source_url or f"Evidence #{item.id}") for item in records]
         return []
 
     def get_resource(resource_key: str) -> ResourceConfig:
@@ -539,6 +587,11 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         for field in resource.fields:
             if field.kind == "checkbox":
                 payload[field.name] = field.name in form
+                continue
+            if field.kind == "multiselect":
+                values = [value for value in form.getlist(field.name) if value not in ("", None)]
+                if values or clear_blank:
+                    payload[field.name] = values
                 continue
             value = form.get(field.name)
             if value in ("", None):
@@ -636,6 +689,53 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
             },
         )
 
+    @router.get("/evidence-inbox", response_class=HTMLResponse)
+    def evidence_inbox(request: Request, session: Session = Depends(get_session)):
+        product_id = request.query_params.get("product_id")
+        target_market = request.query_params.get("target_market")
+        evidence_kind = request.query_params.get("evidence_kind")
+        founder_verdict = request.query_params.get("founder_verdict")
+        capture_status = request.query_params.get("capture_status")
+        stale_filter = request.query_params.get("stale")
+
+        statement = select(EvidenceItem).order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())
+        if product_id:
+            statement = statement.where(EvidenceItem.product_opportunity_id == int(product_id))
+        if target_market:
+            statement = statement.where(EvidenceItem.target_market == Market(target_market))
+        if evidence_kind:
+            statement = statement.where(EvidenceItem.evidence_kind == EvidenceKind(evidence_kind))
+        if founder_verdict:
+            statement = statement.where(EvidenceItem.founder_verdict == FounderVerdict(founder_verdict))
+        if capture_status:
+            statement = statement.where(EvidenceItem.capture_status == EvidenceCaptureStatus(capture_status))
+
+        items = session.exec(statement).all()
+        if stale_filter == "yes":
+            from app.control_tower import is_stale_evidence
+
+            items = [item for item in items if is_stale_evidence(item)]
+
+        return templates.TemplateResponse(
+            request,
+            "evidence_inbox.html",
+            {
+                "request": request,
+                "settings": settings,
+                "items": items,
+                "resource": RESOURCE_CONFIGS["evidence-items"],
+                "options_map": options_map(session, RESOURCE_CONFIGS["evidence-items"]),
+                "filters": {
+                    "product_id": product_id or "",
+                    "target_market": target_market or "",
+                    "evidence_kind": evidence_kind or "",
+                    "founder_verdict": founder_verdict or "",
+                    "capture_status": capture_status or "",
+                    "stale": stale_filter or "",
+                },
+            },
+        )
+
     @router.get("/weekly-review", response_class=HTMLResponse)
     def weekly_review(request: Request, session: Session = Depends(get_session)):
         summary = build_control_tower_snapshot(session)
@@ -662,6 +762,27 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
             message = str(exc)
         return RedirectResponse(url=f"/weekly-review?message={quote(message)}", status_code=status.HTTP_303_SEE_OTHER)
 
+    @router.post("/records/evidence-items/{record_id}/fetch")
+    def fetch_evidence_record(
+        record_id: int,
+        session: Session = Depends(get_session),
+        sync_service: GitHubSyncService = Depends(get_sync_service),
+    ):
+        record = get_record_or_404(session, EvidenceItem, record_id)
+        try:
+            EvidenceFetchService().fetch_into_record(record)
+            persist_and_maybe_sync(session, record, sync_service)
+            message = "Evidence fetched successfully."
+        except EvidenceFetchError as exc:
+            record.capture_status = EvidenceCaptureStatus.FAILED
+            record.last_sync_error = str(exc)
+            persist_record(session, record)
+            message = str(exc)
+        return RedirectResponse(
+            url=f"/records/evidence-items/{record.id}?message={quote(message)}",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
     @router.get("/records/{resource_key}", response_class=HTMLResponse)
     def list_resource(resource_key: str, request: Request, session: Session = Depends(get_session)):
         resource = get_resource(resource_key)
@@ -677,16 +798,22 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         resource = get_resource(resource_key)
         try:
             payload = await parse_payload(request, resource, resource.create_schema, clear_blank=False)
-            record = resource.model.model_validate(payload)
+            if resource.model is AgentRun:
+                record = resource.model.model_validate(payload.model_dump(exclude={"evidence_item_ids"}))
+            else:
+                record = resource.model.model_validate(payload)
             if resource.model is ValidationSprint:
                 record, _ = persist_validation_sprint(session, record, sync_service)
+            elif resource.model is AgentRun:
+                record, _ = persist_agent_run_and_maybe_sync(session, record, payload.evidence_item_ids, sync_service)
             elif resource.allow_sync:
                 record, _ = persist_and_maybe_sync(session, record, sync_service)
             else:
                 record = persist_record(session, record)
             return RedirectResponse(url=f"/records/{resource.key}/{record.id}", status_code=status.HTTP_303_SEE_OTHER)
-        except ValidationError as exc:
-            return render_resource_page(request, session, resource, error=str(exc))
+        except (ValidationError, HTTPException) as exc:
+            message = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            return render_resource_page(request, session, resource, error=message)
 
     @router.get("/records/{resource_key}/{record_id}", response_class=HTMLResponse)
     def view_resource(resource_key: str, record_id: int, request: Request, session: Session = Depends(get_session)):
@@ -706,14 +833,22 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         record = get_record_or_404(session, resource.model, record_id)
         try:
             payload = await parse_payload(request, resource, resource.update_schema, clear_blank=True)
-            apply_partial_update(record, payload)
-            if resource.allow_sync:
+            if resource.model is AgentRun:
+                updates = payload.model_dump(exclude_unset=True, exclude={"evidence_item_ids"})
+                for field_name, value in updates.items():
+                    setattr(record, field_name, value)
+                evidence_item_ids = payload.evidence_item_ids if "evidence_item_ids" in payload.model_fields_set else None
+                persist_agent_run_and_maybe_sync(session, record, evidence_item_ids, sync_service)
+            elif resource.allow_sync:
+                apply_partial_update(record, payload)
                 persist_and_maybe_sync(session, record, sync_service)
             else:
+                apply_partial_update(record, payload)
                 persist_record(session, record)
             return RedirectResponse(url=f"/records/{resource.key}/{record.id}", status_code=status.HTTP_303_SEE_OTHER)
-        except ValidationError as exc:
-            return render_resource_page(request, session, resource, record=record, error=str(exc))
+        except (ValidationError, HTTPException) as exc:
+            message = exc.detail if isinstance(exc, HTTPException) else str(exc)
+            return render_resource_page(request, session, resource, record=record, error=message)
 
     @router.post("/records/{resource_key}/{record_id}/sync")
     def resync_resource(
@@ -798,12 +933,14 @@ def transition_actions(resource: ResourceConfig, record) -> list[dict[str, str]]
 
 def field_value(record, field: FieldSpec):
     if record is None:
-        return False if field.kind == "checkbox" else ""
+        return [] if field.kind == "multiselect" else (False if field.kind == "checkbox" else "")
     value = getattr(record, field.name, None)
     if value is None:
-        return False if field.kind == "checkbox" else ""
+        return [] if field.kind == "multiselect" else (False if field.kind == "checkbox" else "")
     if field.kind == "checkbox":
         return bool(value)
+    if field.kind == "multiselect":
+        return [str(item) for item in value]
     if hasattr(value, "value"):
         return value.value
     if isinstance(value, datetime):

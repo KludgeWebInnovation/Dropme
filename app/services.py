@@ -12,6 +12,8 @@ from app.models import (
     ApprovalGate,
     ArtifactType,
     Decision,
+    EvidenceCaptureStatus,
+    EvidenceItem,
     Experiment,
     ExperimentStatus,
     FinanceSnapshot,
@@ -45,6 +47,7 @@ SYNCABLE_MODELS = (
     Decision,
     ValidationSprint,
     AgentRun,
+    EvidenceItem,
     MarketDecisionPack,
     LaunchReadinessChecklist,
     StorefrontBrief,
@@ -278,6 +281,11 @@ READINESS_CHECK_FIELDS = (
     "support_ready",
 )
 
+EVIDENCE_REQUIRED_ARTIFACTS = {
+    ArtifactType.SUPPLIER_ECONOMICS_SHEET,
+    ArtifactType.MARKET_DECISION_PACK,
+}
+
 
 def get_record_or_404(session: Session, model, record_id: int):
     record = session.get(model, record_id)
@@ -303,6 +311,11 @@ def refresh_launch_readiness(checklist: LaunchReadinessChecklist) -> LaunchReadi
 def prepare_record_for_persist(record) -> None:
     if isinstance(record, LaunchReadinessChecklist):
         refresh_launch_readiness(record)
+    if isinstance(record, EvidenceItem):
+        if record.capture_status != EvidenceCaptureStatus.PENDING and record.captured_at is None:
+            record.captured_at = utc_now()
+        if record.last_fetched_at is not None and record.freshness_date is None:
+            record.freshness_date = record.last_fetched_at.date()
     if isinstance(record, MarketDecisionPack):
         if record.status == MarketDecisionStatus.FOUNDER_APPROVED:
             if record.approved_market is None:
@@ -335,6 +348,53 @@ def persist_and_maybe_sync(session: Session, record, sync_service: GitHubSyncSer
     if should_sync(record):
         return record, sync_service.sync_record(session, record)
     return record, None
+
+
+def _resolve_evidence_items(session: Session, evidence_item_ids: list[int]) -> list[EvidenceItem]:
+    if not evidence_item_ids:
+        return []
+    items = session.exec(select(EvidenceItem).where(EvidenceItem.id.in_(evidence_item_ids))).all()
+    found_ids = {item.id for item in items}
+    missing_ids = [item_id for item_id in evidence_item_ids if item_id not in found_ids]
+    if missing_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Evidence items not found: {', '.join(str(item_id) for item_id in missing_ids)}.",
+        )
+    items_by_id = {item.id: item for item in items}
+    return [items_by_id[item_id] for item_id in evidence_item_ids if item_id in items_by_id]
+
+
+def validate_agent_run_evidence(run: AgentRun, evidence_item_ids: list[int]) -> None:
+    if run.artifact_type in EVIDENCE_REQUIRED_ARTIFACTS and run.run_status != AgentRunStatus.DRAFT and not evidence_item_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This agent run requires linked evidence items before it can move beyond draft.",
+        )
+
+
+def persist_agent_run(session: Session, run: AgentRun, evidence_item_ids: list[int] | None = None) -> AgentRun:
+    resolved_ids = evidence_item_ids if evidence_item_ids is not None else [item.id for item in run.evidence_items if item.id is not None]
+    validate_agent_run_evidence(run, resolved_ids)
+    persist_record(session, run)
+    if evidence_item_ids is not None:
+        run.evidence_items = _resolve_evidence_items(session, evidence_item_ids)
+        session.add(run)
+        session.commit()
+        session.refresh(run)
+    return run
+
+
+def persist_agent_run_and_maybe_sync(
+    session: Session,
+    run: AgentRun,
+    evidence_item_ids: list[int] | None,
+    sync_service: GitHubSyncService,
+) -> tuple[AgentRun, SyncOutcome | None]:
+    run = persist_agent_run(session, run, evidence_item_ids)
+    if should_sync(run):
+        return run, sync_service.sync_record(session, run)
+    return run, None
 
 
 def persist_validation_sprint(

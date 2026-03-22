@@ -16,6 +16,7 @@ MIGRATIONS = (
     Migration("0002_github_sync_metadata", "Add GitHub sync metadata columns"),
     Migration("0003_validation_factory_tables", "Add validation sprint, work item, and agent run tables"),
     Migration("0004_founder_cockpit_tables", "Add market decision, launch readiness, storefront brief, and site build spec tables"),
+    Migration("0005_evidence_inbox_tables", "Add evidence inbox tables and structured agent run columns"),
 )
 
 
@@ -86,6 +87,19 @@ def _apply_founder_cockpit_tables(connection) -> None:
     SQLModel.metadata.create_all(connection)
 
 
+def _apply_evidence_inbox_tables(connection) -> None:
+    SQLModel.metadata.create_all(connection)
+    for column_name, column_sql in (
+        ("conclusion", "TEXT"),
+        ("key_evidence_bullets", "TEXT"),
+        ("tradeoffs", "TEXT"),
+        ("confidence_score", "REAL"),
+        ("freshness_warning", "TEXT"),
+        ("recommended_next_action", "TEXT"),
+    ):
+        _add_column_if_missing(connection, "agent_runs", column_name, column_sql)
+
+
 def run_migrations(engine) -> None:
     with engine.begin() as connection:
         _ensure_migration_table(connection)
@@ -111,3 +125,9 @@ def run_migrations(engine) -> None:
         if MIGRATIONS[3].version not in applied:
             _apply_founder_cockpit_tables(connection)
             _record_migration(connection, MIGRATIONS[3])
+            applied.add(MIGRATIONS[3].version)
+
+        if MIGRATIONS[4].version not in applied:
+            _apply_evidence_inbox_tables(connection)
+            _record_migration(connection, MIGRATIONS[4])
+            applied.add(MIGRATIONS[4].version)

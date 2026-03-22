@@ -6,9 +6,10 @@ from app.github_sync import (
     GitHubSyncService,
     GitHubSyncError,
     IssueSyncResponse,
+    render_agent_run_markdown,
     render_weekly_review_markdown,
 )
-from app.models import AgentRun, FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus, ValidationSprint
+from app.models import Agent, AgentRun, EvidenceItem, FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus, ValidationSprint, WorkItem
 from app.models import LaunchReadinessChecklist, MarketDecisionPack, SiteBuildSpec, StorefrontBrief
 
 
@@ -85,6 +86,32 @@ def test_agent_run_sync_writes_generated_markdown_path(session):
     assert run.github_blob_sha == "blob-sha-321"
 
 
+def test_agent_run_markdown_includes_structured_reasoning_and_evidence(session):
+    run = session.exec(select(AgentRun)).first()
+    payload = render_agent_run_markdown(
+        run,
+        session.get(Agent, run.agent_id),
+        session.get(ProductOpportunity, run.product_opportunity_id),
+        session.get(ValidationSprint, run.validation_sprint_id),
+        session.get(WorkItem, run.work_item_id),
+    )
+
+    assert "Key Evidence" in payload.content
+    assert "Linked Evidence" in payload.content
+    assert "Confidence score" in payload.content
+
+
+def test_evidence_item_sync_writes_generated_markdown_path(session):
+    item = session.exec(select(EvidenceItem)).first()
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    outcome = service.sync_record(session, item)
+
+    assert outcome.sync_status == SyncStatus.SYNCED
+    assert item.github_path.startswith("ops/evidence/generated/")
+    assert item.github_blob_sha == "blob-sha-321"
+
+
 def test_new_cockpit_artifacts_sync_to_generated_markdown_paths(session):
     service = GitHubSyncService(client=FakeGitHubClient())
 
@@ -140,3 +167,4 @@ def test_weekly_review_markdown_contains_next_actions(session):
     assert "Next Actions" in payload.content
     assert "Active Validation Sprints" in payload.content
     assert "Last Decision" in payload.content
+    assert "Evidence Health" in payload.content

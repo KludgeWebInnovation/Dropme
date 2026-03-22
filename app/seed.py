@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from typing import Literal
 
 from sqlmodel import Session, select
 
@@ -10,9 +11,13 @@ from app.models import (
     ApprovalGate,
     ArtifactType,
     Decision,
+    EvidenceCaptureStatus,
+    EvidenceItem,
+    EvidenceKind,
     Experiment,
     ExperimentStatus,
     FinanceSnapshot,
+    FounderVerdict,
     GateStatus,
     LaunchReadinessChecklist,
     LaunchReadinessStatus,
@@ -40,6 +45,8 @@ from app.models import (
 )
 from app.services import ensure_default_work_items
 
+SeedMode = Literal["demo", "empty"]
+
 
 def get_or_create(session: Session, model, defaults: dict | None = None, **filters):
     instance = session.exec(select(model).filter_by(**filters)).first()
@@ -53,7 +60,16 @@ def get_or_create(session: Session, model, defaults: dict | None = None, **filte
     return instance, True
 
 
-def seed_reference_data(session: Session) -> None:
+def _link_agent_run_evidence(session: Session, run: AgentRun, items: list[EvidenceItem]) -> None:
+    run.evidence_items = items
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+
+
+def seed_reference_data(session: Session, mode: SeedMode = "demo") -> None:
+    if mode == "empty":
+        return
     primary_opportunity, _ = get_or_create(
         session,
         ProductOpportunity,
@@ -577,6 +593,122 @@ def seed_reference_data(session: Session) -> None:
         },
     )
 
+    evidence_specs = (
+        {
+            "key": "sa-marketplace",
+            "evidence_kind": EvidenceKind.MARKETPLACE_LISTING,
+            "target_market": Market.SOUTH_AFRICA,
+            "source_url": "https://example.com/za/pet-hair-remover-listing",
+            "source_title": "South Africa marketplace scan for reusable pet hair removers",
+            "source_domain": "example.com",
+            "capture_status": EvidenceCaptureStatus.FETCHED,
+            "freshness_date": date.today() - timedelta(days=2),
+            "structured_notes": "Local pricing clusters around the target range and most listings are weak on branded proof.",
+            "extracted_summary": "Search results show enough demand and weak differentiation in existing local listings.",
+            "price_signal_zar": 329.0,
+            "shipping_signal": "Local delivery promise is viable for the first test.",
+            "founder_verdict": FounderVerdict.USEFUL,
+        },
+        {
+            "key": "sa-competitor",
+            "evidence_kind": EvidenceKind.COMPETITOR_PAGE,
+            "target_market": Market.SOUTH_AFRICA,
+            "source_url": "https://example.com/za/pet-hair-remover-competitor",
+            "source_title": "South Africa competitor product page",
+            "source_domain": "example.com",
+            "capture_status": EvidenceCaptureStatus.NEEDS_REVIEW,
+            "freshness_date": date.today() - timedelta(days=1),
+            "structured_notes": "Competitor copy is generic and does not strongly defend the utility angle.",
+            "extracted_summary": "The leading local page relies on thin generic copy and weak visual proof.",
+            "price_signal_zar": 349.0,
+            "shipping_signal": "Competitor promises 2-4 day local shipping.",
+            "founder_verdict": FounderVerdict.USEFUL,
+        },
+        {
+            "key": "us-competitor",
+            "evidence_kind": EvidenceKind.COMPETITOR_PAGE,
+            "target_market": Market.UNITED_STATES,
+            "source_url": "https://example.com/us/pet-hair-remover-competitor",
+            "source_title": "United States competitor product page",
+            "source_domain": "example.com",
+            "capture_status": EvidenceCaptureStatus.FETCHED,
+            "freshness_date": date.today() - timedelta(days=21),
+            "structured_notes": "US pages show stronger creative standards and denser competition than South Africa.",
+            "extracted_summary": "US competitor pages have stronger merchandising and proof, raising the bar for a first launch.",
+            "shipping_signal": "Fast domestic shipping is common in this market.",
+            "founder_verdict": FounderVerdict.USEFUL,
+        },
+        {
+            "key": "supplier-quote",
+            "evidence_kind": EvidenceKind.SUPPLIER_QUOTE,
+            "target_market": Market.SOUTH_AFRICA,
+            "source_title": "Supplier quote and sample notes from Yiwu CleanHome Tools Co.",
+            "source_domain": "manual",
+            "capture_status": EvidenceCaptureStatus.FETCHED,
+            "freshness_date": date.today() - timedelta(days=3),
+            "structured_notes": "Sample cost, MOQ, and lead time hold inside the starter budget and support a light first order.",
+            "extracted_summary": "Supplier economics are viable for a capped test and packaging risk is low.",
+            "price_signal_zar": 58.0,
+            "moq_units": 20,
+            "supplier_lead_time_days": 12,
+            "shipping_signal": "Lightweight item suitable for low-cost packet shipping and local handoff.",
+            "founder_verdict": FounderVerdict.USEFUL,
+        },
+        {
+            "key": "manual-note",
+            "evidence_kind": EvidenceKind.MANUAL_NOTE,
+            "target_market": Market.SOUTH_AFRICA,
+            "source_title": "Founder note on launch readiness blockers",
+            "source_domain": "manual",
+            "capture_status": EvidenceCaptureStatus.FETCHED,
+            "freshness_date": date.today(),
+            "structured_notes": "The internal system is ready, but payment, analytics, and support setup still block launch readiness.",
+            "extracted_summary": "The business is not launch-ready until the storefront and market-specific operating stack are completed.",
+            "founder_verdict": FounderVerdict.USEFUL,
+        },
+    )
+    evidence_items: dict[str, EvidenceItem] = {}
+    for spec in evidence_specs:
+        item, _ = get_or_create(
+            session,
+            EvidenceItem,
+            product_opportunity_id=primary_opportunity.id,
+            validation_sprint_id=sprint.id,
+            evidence_kind=spec["evidence_kind"],
+            source_title=spec["source_title"],
+            defaults={
+                "target_market": spec["target_market"],
+                "source_url": spec.get("source_url"),
+                "source_domain": spec["source_domain"],
+                "capture_status": spec["capture_status"],
+                "freshness_date": spec["freshness_date"],
+                "structured_notes": spec["structured_notes"],
+                "extracted_summary": spec["extracted_summary"],
+                "price_signal_zar": spec.get("price_signal_zar"),
+                "shipping_signal": spec.get("shipping_signal"),
+                "moq_units": spec.get("moq_units"),
+                "supplier_lead_time_days": spec.get("supplier_lead_time_days"),
+                "founder_verdict": spec["founder_verdict"],
+            },
+        )
+        item.target_market = spec["target_market"]
+        item.source_url = spec.get("source_url")
+        item.source_domain = spec["source_domain"]
+        item.capture_status = spec["capture_status"]
+        item.freshness_date = spec["freshness_date"]
+        item.structured_notes = spec["structured_notes"]
+        item.extracted_summary = spec["extracted_summary"]
+        item.price_signal_zar = spec.get("price_signal_zar")
+        item.shipping_signal = spec.get("shipping_signal")
+        item.moq_units = spec.get("moq_units")
+        item.supplier_lead_time_days = spec.get("supplier_lead_time_days")
+        item.founder_verdict = spec["founder_verdict"]
+        session.add(item)
+        evidence_items[spec["key"]] = item
+    session.commit()
+    for item in evidence_items.values():
+        session.refresh(item)
+
     agent_run_specs = (
         (
             "Market Research Agent",
@@ -659,9 +791,84 @@ def seed_reference_data(session: Session) -> None:
             "Route the weekly review decision",
         ),
     )
+    agent_run_metadata = {
+        ArtifactType.OPPORTUNITY_BRIEF: {
+            "conclusion": "South Africa is the lower-complexity launch path for the first live validation sprint.",
+            "key_evidence_bullets": "- Local marketplace pricing is viable.\n- Local competitor pages are weak on proof.\n- US competitor standards are materially higher.",
+            "tradeoffs": "South Africa lowers operational complexity but the US remains the stronger benchmark market for later scaling.",
+            "confidence_score": 0.76,
+            "freshness_warning": "Refresh the US competitor evidence before any US launch decision.",
+            "recommended_next_action": "Keep South Africa as the first launch path and revisit the US after the initial sprint.",
+            "evidence_keys": ["sa-marketplace", "sa-competitor", "us-competitor"],
+        },
+        ArtifactType.OPPORTUNITY_SCORECARD: {
+            "conclusion": "The pet hair remover is still the best validation candidate for the current founder constraints.",
+            "key_evidence_bullets": "- Strong utility demo.\n- Low breakage risk.\n- Easy faceless content path.",
+            "tradeoffs": "The category is proven enough to test, but the angle must stay differentiated and proof-led.",
+            "confidence_score": 0.8,
+            "freshness_warning": None,
+            "recommended_next_action": "Keep the pet hair remover as primary and reserve cable clips as backup.",
+            "evidence_keys": ["sa-marketplace", "sa-competitor"],
+        },
+        ArtifactType.SUPPLIER_ECONOMICS_SHEET: {
+            "conclusion": "The supplier path is viable for a capped first sprint and should not block launch prep.",
+            "key_evidence_bullets": "- Unit cost stays under the target margin threshold.\n- MOQ is manageable for the founder budget.\n- Packaging and shipping profile are low risk.",
+            "tradeoffs": "The economics are good enough for launch prep, but quality control still matters before spend expands.",
+            "confidence_score": 0.79,
+            "freshness_warning": None,
+            "recommended_next_action": "Keep the supplier path live and clear the quality gate before any paid spend.",
+            "evidence_keys": ["supplier-quote"],
+        },
+        ArtifactType.OFFER_BRIEF: {
+            "conclusion": "The offer is strongest when it leads with a reusable clean-home reset rather than generic cleaning utility.",
+            "key_evidence_bullets": "- Competitors underuse visible proof.\n- The product suits quick before/after demos.\n- A bundle can improve average order value without adding complexity.",
+            "tradeoffs": "A niche utility angle helps differentiation, but over-branding too early would add unnecessary complexity.",
+            "confidence_score": 0.71,
+            "freshness_warning": None,
+            "recommended_next_action": "Build the first landing page and faceless creative brief around the clean-home reset angle.",
+            "evidence_keys": ["sa-marketplace", "sa-competitor", "supplier-quote"],
+        },
+        ArtifactType.MARKET_DECISION_PACK: {
+            "conclusion": "Launch South Africa first, keep the US as the benchmark market, and revisit once real sales and support data exist.",
+            "key_evidence_bullets": "- South Africa demand looks sufficient for validation.\n- US competition is stronger and raises execution risk.\n- Supplier economics support a local-first launch.",
+            "tradeoffs": "South Africa may offer less absolute upside initially, but it better matches the founder's time and capital constraints.",
+            "confidence_score": 0.78,
+            "freshness_warning": "US competitor evidence is older than the preferred freshness window and should be refreshed before any market reversal.",
+            "recommended_next_action": "Approve South Africa as the first launch market and continue using the US as a benchmark.",
+            "evidence_keys": ["sa-marketplace", "sa-competitor", "us-competitor", "supplier-quote"],
+        },
+        ArtifactType.LAUNCH_READINESS_CHECKLIST: {
+            "conclusion": "The founder cockpit is ready for use, but the business is not yet ready to launch publicly.",
+            "key_evidence_bullets": "- Market recommendation exists.\n- Supplier path is acceptable.\n- Payment, analytics, and support are still incomplete.",
+            "tradeoffs": "Pushing into site build too early would create avoidable execution risk and support burden.",
+            "confidence_score": 0.83,
+            "freshness_warning": None,
+            "recommended_next_action": "Approve the launch market, then clear the storefront blockers in sequence.",
+            "evidence_keys": ["manual-note", "supplier-quote"],
+        },
+        ArtifactType.STOREFRONT_BRIEF: {
+            "conclusion": "The public site should stay narrow: one product, one market, one proof-led conversion path.",
+            "key_evidence_bullets": "- South Africa is the recommended launch market.\n- The offer is demonstration-led.\n- The business is still pre-launch and should stay simple.",
+            "tradeoffs": "A focused storefront reduces risk, but it means postponing broader catalog and dual-market ambitions.",
+            "confidence_score": 0.73,
+            "freshness_warning": None,
+            "recommended_next_action": "Use the storefront brief as the only handoff source for the public-site build.",
+            "evidence_keys": ["sa-marketplace", "manual-note"],
+        },
+        ArtifactType.WEEKLY_REVIEW: {
+            "conclusion": "The correct route is continue internal prep, approve one market, then move into storefront build.",
+            "key_evidence_bullets": "- Budget remains under cap.\n- South Africa is the evidence-backed recommendation.\n- The launch blockers are explicit and manageable.",
+            "tradeoffs": "The system is increasingly ready, but forcing launch before the storefront stack exists would create preventable risk.",
+            "confidence_score": 0.82,
+            "freshness_warning": None,
+            "recommended_next_action": "Approve one launch market next and clear the payment, analytics, legal, and support blockers.",
+            "evidence_keys": ["manual-note", "sa-marketplace", "supplier-quote"],
+        },
+    }
     for agent_name, artifact_type, summary, recommendation, output_markdown, source_notes, run_status, work_item_title in agent_run_specs:
         work_item = work_items_by_title.get(work_item_title)
-        get_or_create(
+        metadata = agent_run_metadata.get(artifact_type, {})
+        run, _ = get_or_create(
             session,
             AgentRun,
             agent_id=agents[agent_name].id,
@@ -671,6 +878,12 @@ def seed_reference_data(session: Session) -> None:
                 "product_opportunity_id": primary_opportunity.id,
                 "validation_sprint_id": sprint.id,
                 "work_item_id": work_item.id if work_item else None,
+                "conclusion": metadata.get("conclusion"),
+                "key_evidence_bullets": metadata.get("key_evidence_bullets"),
+                "tradeoffs": metadata.get("tradeoffs"),
+                "confidence_score": metadata.get("confidence_score"),
+                "freshness_warning": metadata.get("freshness_warning"),
+                "recommended_next_action": metadata.get("recommended_next_action"),
                 "recommendation": recommendation,
                 "output_markdown": output_markdown,
                 "source_notes": source_notes,
@@ -678,8 +891,28 @@ def seed_reference_data(session: Session) -> None:
                 "reviewed_by": "founder" if run_status == AgentRunStatus.ACCEPTED else None,
             },
         )
+        run.product_opportunity_id = primary_opportunity.id
+        run.validation_sprint_id = sprint.id
+        run.work_item_id = work_item.id if work_item else None
+        run.conclusion = metadata.get("conclusion")
+        run.key_evidence_bullets = metadata.get("key_evidence_bullets")
+        run.tradeoffs = metadata.get("tradeoffs")
+        run.confidence_score = metadata.get("confidence_score")
+        run.freshness_warning = metadata.get("freshness_warning")
+        run.recommended_next_action = metadata.get("recommended_next_action")
+        run.recommendation = recommendation
+        run.output_markdown = output_markdown
+        run.source_notes = source_notes
+        run.run_status = run_status
+        run.reviewed_by = "founder" if run_status == AgentRunStatus.ACCEPTED else None
+        session.add(run)
+        session.commit()
+        session.refresh(run)
+        evidence_keys = metadata.get("evidence_keys", [])
+        if evidence_keys:
+            _link_agent_run_evidence(session, run, [evidence_items[key] for key in evidence_keys])
 
-    if created_sprint:
+    if primary_opportunity.status != OpportunityStatus.APPROVED_FOR_TEST:
         primary_opportunity.status = OpportunityStatus.APPROVED_FOR_TEST
         session.add(primary_opportunity)
         session.commit()

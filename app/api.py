@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from app.control_tower import (
@@ -11,12 +11,15 @@ from app.control_tower import (
     build_validation_pipeline_snapshot,
 )
 from app.database import get_session
+from app.evidence_fetch import EvidenceFetchError, EvidenceFetchService
 from app.github_sync import GitHubSyncService
 from app.models import (
     Agent,
     AgentRun,
     ApprovalGate,
     Decision,
+    EvidenceCaptureStatus,
+    EvidenceItem,
     Experiment,
     FinanceSnapshot,
     LaunchReadinessChecklist,
@@ -30,6 +33,7 @@ from app.models import (
     WorkItem,
     Workflow,
 )
+from app.seed import seed_reference_data
 from app.schemas import (
     AgentRead,
     AgentRunCreate,
@@ -43,6 +47,9 @@ from app.schemas import (
     DecisionCreate,
     DecisionRead,
     DecisionUpdate,
+    EvidenceItemCreate,
+    EvidenceItemRead,
+    EvidenceItemUpdate,
     ExperimentCreate,
     ExperimentRead,
     ExperimentTransition,
@@ -92,6 +99,8 @@ from app.services import (
     get_record_or_404,
     get_sync_service,
     manual_sync,
+    persist_agent_run_and_maybe_sync,
+    persist_agent_run,
     persist_and_maybe_sync,
     persist_record,
     persist_validation_sprint,
@@ -123,6 +132,17 @@ def to_sync_response(outcome) -> GitHubSyncResultRead:
 @router.get("/control-tower", response_model=ControlTowerSnapshot)
 def get_control_tower(session: SessionDep) -> ControlTowerSnapshot:
     return build_control_tower_snapshot(session)
+
+
+@router.get("/founder-cockpit", response_model=ControlTowerSnapshot)
+def get_founder_cockpit(session: SessionDep) -> ControlTowerSnapshot:
+    return build_control_tower_snapshot(session)
+
+
+@router.post("/internal/bootstrap-demo", include_in_schema=False)
+def bootstrap_demo_data(session: SessionDep):
+    seed_reference_data(session, mode="demo")
+    return {"status": "ok"}
 
 
 @router.get("/pipeline", response_model=ValidationPipelineSnapshot)
@@ -500,8 +520,8 @@ def list_agent_runs(session: SessionDep):
 
 @router.post("/agent-runs", response_model=AgentRunRead, status_code=status.HTTP_201_CREATED)
 def create_agent_run(payload: AgentRunCreate, session: SessionDep, sync_service: SyncServiceDep):
-    run = AgentRun.model_validate(payload)
-    record, _ = persist_and_maybe_sync(session, run, sync_service)
+    run = AgentRun.model_validate(payload.model_dump(exclude={"evidence_item_ids"}))
+    record, _ = persist_agent_run_and_maybe_sync(session, run, payload.evidence_item_ids, sync_service)
     return record
 
 
@@ -513,8 +533,11 @@ def get_agent_run(record_id: int, session: SessionDep):
 @router.patch("/agent-runs/{record_id}", response_model=AgentRunRead)
 def patch_agent_run(record_id: int, payload: AgentRunUpdate, session: SessionDep, sync_service: SyncServiceDep):
     run = get_record_or_404(session, AgentRun, record_id)
-    apply_partial_update(run, payload)
-    record, _ = persist_and_maybe_sync(session, run, sync_service)
+    updates = payload.model_dump(exclude_unset=True, exclude={"evidence_item_ids"})
+    for field_name, value in updates.items():
+        setattr(run, field_name, value)
+    evidence_item_ids = payload.evidence_item_ids if "evidence_item_ids" in payload.model_fields_set else None
+    record, _ = persist_agent_run_and_maybe_sync(session, run, evidence_item_ids, sync_service)
     return record
 
 
@@ -522,6 +545,52 @@ def patch_agent_run(record_id: int, payload: AgentRunUpdate, session: SessionDep
 def sync_agent_run(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
     run = get_record_or_404(session, AgentRun, record_id)
     return to_sync_response(manual_sync(session, run, sync_service))
+
+
+@router.get("/evidence-items", response_model=list[EvidenceItemRead])
+def list_evidence_items(session: SessionDep):
+    return session.exec(select(EvidenceItem).order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())).all()
+
+
+@router.post("/evidence-items", response_model=EvidenceItemRead, status_code=status.HTTP_201_CREATED)
+def create_evidence_item(payload: EvidenceItemCreate, session: SessionDep, sync_service: SyncServiceDep):
+    item = EvidenceItem.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, item, sync_service)
+    return record
+
+
+@router.get("/evidence-items/{record_id}", response_model=EvidenceItemRead)
+def get_evidence_item(record_id: int, session: SessionDep):
+    return get_record_or_404(session, EvidenceItem, record_id)
+
+
+@router.patch("/evidence-items/{record_id}", response_model=EvidenceItemRead)
+def patch_evidence_item(record_id: int, payload: EvidenceItemUpdate, session: SessionDep, sync_service: SyncServiceDep):
+    item = get_record_or_404(session, EvidenceItem, record_id)
+    apply_partial_update(item, payload)
+    record, _ = persist_and_maybe_sync(session, item, sync_service)
+    return record
+
+
+@router.post("/evidence-items/{record_id}/fetch", response_model=EvidenceItemRead)
+def fetch_evidence_item(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    item = get_record_or_404(session, EvidenceItem, record_id)
+    service = EvidenceFetchService()
+    try:
+        service.fetch_into_record(item)
+        record, _ = persist_and_maybe_sync(session, item, sync_service)
+        return record
+    except EvidenceFetchError as exc:
+        item.capture_status = EvidenceCaptureStatus.FAILED
+        item.last_sync_error = str(exc)
+        persist_record(session, item)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.post("/evidence-items/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_evidence_item(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    item = get_record_or_404(session, EvidenceItem, record_id)
+    return to_sync_response(manual_sync(session, item, sync_service))
 
 
 @router.get("/market-decision-packs", response_model=list[MarketDecisionPackRead])

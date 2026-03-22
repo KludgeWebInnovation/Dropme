@@ -25,6 +25,17 @@ def test_control_tower_snapshot(client):
     assert payload["site_build_spec"] is not None
 
 
+def test_founder_cockpit_snapshot_exposes_evidence_rollups(client):
+    response = client.get("/api/v1/founder-cockpit")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["evidence_item_count"] >= 1
+    assert payload["stale_evidence_count"] >= 1
+    assert payload["evidence_needs_review_count"] >= 1
+    assert payload["latest_evidence_backed_agent_run"] is not None
+
+
 def test_pipeline_market_decision_and_launch_readiness_snapshots(client):
     pipeline_response = client.get("/api/v1/pipeline")
     assert pipeline_response.status_code == 200

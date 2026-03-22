@@ -1,8 +1,13 @@
-from fastapi.testclient import TestClient
+from datetime import UTC, date, datetime
 
+from fastapi.testclient import TestClient
+from sqlmodel import select
+
+from app.evidence_fetch import EvidenceFetchError
 from app.database import get_session
 from app.github_sync import FileSyncResponse, GitHubSyncService, IssueSyncResponse
 from app.main import create_app
+from app.models import Agent, EvidenceCaptureStatus
 from app.services import get_sync_service
 
 
@@ -303,3 +308,135 @@ def test_finance_snapshot_sync_endpoint_rejects_non_syncable_resource(client):
 
     assert response.status_code == 400
     assert "not configured for GitHub sync" in response.json()["detail"]
+
+
+def test_evidence_item_detail_patch_fetch_and_sync(session, monkeypatch):
+    client, fake_client = build_client_with_fake_sync(session)
+
+    def fake_fetch_into_record(self, item):
+        item.source_title = "Fetched competitor page"
+        item.source_domain = "example.com"
+        item.canonical_url = item.source_url
+        item.extracted_summary = "Fetched summary from a live-like source."
+        item.capture_status = EvidenceCaptureStatus.NEEDS_REVIEW
+        item.last_fetched_at = datetime.now(UTC)
+        item.freshness_date = date(2026, 3, 22)
+
+    monkeypatch.setattr("app.api.EvidenceFetchService.fetch_into_record", fake_fetch_into_record)
+
+    with client:
+        create_response = client.post(
+            "/api/v1/evidence-items",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "evidence_kind": "competitor_page",
+                "target_market": "south_africa",
+                "source_url": "https://example.com/source",
+                "source_title": "Manual competitor page",
+                "source_domain": "example.com",
+                "capture_status": "pending",
+                "structured_notes": "Initial note before fetch.",
+            },
+        )
+        assert create_response.status_code == 201
+        evidence_id = create_response.json()["id"]
+
+        detail_response = client.get(f"/api/v1/evidence-items/{evidence_id}")
+        assert detail_response.status_code == 200
+        assert detail_response.json()["source_title"] == "Manual competitor page"
+
+        patch_response = client.patch(
+            f"/api/v1/evidence-items/{evidence_id}",
+            json={"founder_verdict": "useful"},
+        )
+        assert patch_response.status_code == 200
+        assert patch_response.json()["founder_verdict"] == "useful"
+
+        fetch_response = client.post(f"/api/v1/evidence-items/{evidence_id}/fetch")
+        assert fetch_response.status_code == 200
+        assert fetch_response.json()["capture_status"] == "needs_review"
+        assert fetch_response.json()["github_path"].startswith("ops/evidence/generated/")
+
+        sync_response = client.post(f"/api/v1/evidence-items/{evidence_id}/sync")
+        assert sync_response.status_code == 200
+        assert sync_response.json()["sync_status"] == "synced"
+        assert fake_client.file_calls
+
+
+def test_evidence_fetch_failure_marks_record_failed(session, monkeypatch):
+    client, _ = build_client_with_fake_sync(session)
+
+    def fail_fetch(self, item):
+        raise EvidenceFetchError("Unable to fetch source URL")
+
+    monkeypatch.setattr("app.api.EvidenceFetchService.fetch_into_record", fail_fetch)
+
+    with client:
+        create_response = client.post(
+            "/api/v1/evidence-items",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "evidence_kind": "market_page",
+                "target_market": "south_africa",
+                "source_url": "https://example.com/unreachable",
+                "source_title": "Unreachable source",
+                "source_domain": "example.com",
+                "capture_status": "pending",
+                "structured_notes": "Will fail.",
+            },
+        )
+        evidence_id = create_response.json()["id"]
+
+        fetch_response = client.post(f"/api/v1/evidence-items/{evidence_id}/fetch")
+        assert fetch_response.status_code == 400
+        assert "Unable to fetch source URL" in fetch_response.json()["detail"]
+
+        detail_response = client.get(f"/api/v1/evidence-items/{evidence_id}")
+        assert detail_response.status_code == 200
+        assert detail_response.json()["capture_status"] == "failed"
+
+
+def test_agent_run_evidence_rules_require_links_for_market_decision(session):
+    client, _ = build_client_with_fake_sync(session)
+    weekly_control_tower_agent = session.exec(select(Agent).where(Agent.name == "Weekly Control Tower Agent")).first()
+    with client:
+        response = client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_id": weekly_control_tower_agent.id,
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "artifact_type": "market_decision_pack",
+                "run_status": "ready_for_review",
+                "summary": "Draft recommendation without evidence.",
+                "output_markdown": "No evidence linked.",
+            },
+        )
+
+        assert response.status_code == 400
+        assert "requires linked evidence items" in response.json()["detail"]
+
+
+def test_agent_run_accepts_evidence_links(session):
+    client, _ = build_client_with_fake_sync(session)
+    weekly_control_tower_agent = session.exec(select(Agent).where(Agent.name == "Weekly Control Tower Agent")).first()
+    with client:
+        evidence_id = client.get("/api/v1/evidence-items").json()[0]["id"]
+        response = client.post(
+            "/api/v1/agent-runs",
+            json={
+                "agent_id": weekly_control_tower_agent.id,
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "artifact_type": "market_decision_pack",
+                "run_status": "ready_for_review",
+                "summary": "Recommendation with evidence.",
+                "output_markdown": "Evidence-linked recommendation.",
+                "evidence_item_ids": [evidence_id],
+            },
+        )
+
+        assert response.status_code == 201
+        assert response.json()["evidence_item_ids"] == [evidence_id]

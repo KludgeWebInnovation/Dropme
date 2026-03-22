@@ -102,10 +102,16 @@ def test_founder_cockpit_pages_render(session):
         sprint_command_response = client.get("/sprint-command")
         assert sprint_command_response.status_code == 200
         assert "Active Validation Sprint" in sprint_command_response.text
+        assert "Evidence Requirements" in sprint_command_response.text
 
         readiness_response = client.get("/launch-readiness")
         assert readiness_response.status_code == 200
         assert "Site Build And Launch Checklist" in readiness_response.text
+
+        evidence_response = client.get("/evidence-inbox")
+        assert evidence_response.status_code == 200
+        assert "Live Evidence Inbox" in evidence_response.text
+        assert "South Africa marketplace scan for reusable pet hair removers" in evidence_response.text
 
 
 def test_weekly_review_sync_fails_soft_without_config(client):

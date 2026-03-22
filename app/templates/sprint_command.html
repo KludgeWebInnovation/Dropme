@@ -33,6 +33,11 @@
     <h2>{{ snapshot.next_founder_decision.title if snapshot.next_founder_decision else "None" }}</h2>
     <span>{{ snapshot.next_founder_decision.priority if snapshot.next_founder_decision else "clear" }}</span>
   </article>
+  <article class="metric-card">
+    <p>Evidence Items</p>
+    <h2>{{ snapshot.evidence_items|length }}</h2>
+    <span>{{ snapshot.evidence_requirements|length }} gaps</span>
+  </article>
 </section>
 
 <section class="panel-grid">
@@ -89,6 +94,42 @@
 <section class="panel-grid">
   <article class="panel">
     <div class="panel-header">
+      <h3>Evidence Requirements</h3>
+      <span>{{ snapshot.evidence_requirements|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for item in snapshot.evidence_requirements %}
+      <li>
+        <strong>{{ item }}</strong>
+      </li>
+      {% else %}
+      <li>
+        <strong>Evidence complete</strong>
+        <p>The required market and supplier evidence is in place for founder review.</p>
+      </li>
+      {% endfor %}
+    </ul>
+    <p><a href="/evidence-inbox">Open evidence inbox</a></p>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Latest Evidence-Backed Agent Output</h3>
+      <span>{% if snapshot.latest_evidence_backed_agent_run %}{{ snapshot.latest_evidence_backed_agent_run.run_status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if snapshot.latest_evidence_backed_agent_run %}
+    <p><strong><a href="/records/agent-runs/{{ snapshot.latest_evidence_backed_agent_run.id }}">{{ snapshot.latest_evidence_backed_agent_run.artifact_type.value.replace("_", " ") }}</a></strong></p>
+    <p>{{ snapshot.latest_evidence_backed_agent_run.conclusion or snapshot.latest_evidence_backed_agent_run.summary }}</p>
+    <p>Next action: {{ snapshot.latest_evidence_backed_agent_run.recommended_next_action or "Review and decide." }}</p>
+    {% else %}
+    <p>No evidence-backed run is attached yet.</p>
+    {% endif %}
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
       <h3>Work Queue</h3>
       <span>{{ snapshot.work_items|length }}</span>
     </div>
@@ -123,6 +164,27 @@
       {% endfor %}
     </ul>
   </article>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h3>Evidence Inbox</h3>
+    <span>{{ snapshot.evidence_items|length }}</span>
+  </div>
+  <ul class="stack compact">
+    {% for item in snapshot.evidence_items[:8] %}
+    <li>
+      <strong><a href="/records/evidence-items/{{ item.id }}">{{ item.source_title or "Evidence item" }}</a></strong>
+      <span>{{ item.capture_status.value.replace("_", " ") }}</span>
+      <p>{{ item.extracted_summary or item.structured_notes or "No summary yet." }}</p>
+    </li>
+    {% else %}
+    <li>
+      <strong>No evidence captured</strong>
+      <p>Use the evidence inbox to collect live market and supplier inputs for this sprint.</p>
+    </li>
+    {% endfor %}
+  </ul>
 </section>
 {% else %}
 <section class="panel">

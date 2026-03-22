@@ -9,6 +9,9 @@ from app.models import (
     ApprovalGate,
     ArtifactType,
     Decision,
+    EvidenceCaptureStatus,
+    EvidenceItem,
+    EvidenceKind,
     Experiment,
     ExperimentStatus,
     FinanceSnapshot,
@@ -38,6 +41,7 @@ from app.schemas import (
     ApprovalGateRead,
     ControlTowerSnapshot,
     DecisionRead,
+    EvidenceItemRead,
     FinanceSnapshotRead,
     LaunchReadinessChecklistRead,
     LaunchReadinessSummary,
@@ -72,6 +76,7 @@ SYNC_FAILURE_MODELS = (
     ("launch readiness checklist", "launch-readiness-checklists", LaunchReadinessChecklist),
     ("storefront brief", "storefront-briefs", StorefrontBrief),
     ("site build spec", "site-build-specs", SiteBuildSpec),
+    ("evidence item", "evidence-items", EvidenceItem),
 )
 
 PRIORITY_RANK = {
@@ -102,6 +107,8 @@ READINESS_LABELS = {
     "fulfillment_ready": "fulfilment",
     "support_ready": "support",
 }
+
+STALE_EVIDENCE_DAYS = 14
 
 
 def _latest_record(session: Session, model, *, product_opportunity_id: int | None = None, validation_sprint_id: int | None = None):
@@ -186,6 +193,37 @@ def get_latest_site_build_spec(session: Session, *, sprint: ValidationSprint | N
     return _latest_record(session, SiteBuildSpec)
 
 
+def _evidence_reference_date(item: EvidenceItem) -> date:
+    if item.freshness_date:
+        return item.freshness_date
+    if item.last_fetched_at:
+        return item.last_fetched_at.date()
+    return item.created_at.date()
+
+
+def is_stale_evidence(item: EvidenceItem) -> bool:
+    return _evidence_reference_date(item) < (date.today() - timedelta(days=STALE_EVIDENCE_DAYS))
+
+
+def get_latest_evidence_backed_agent_run(session: Session, *, sprint: ValidationSprint | None = None) -> AgentRun | None:
+    statement = select(AgentRun).order_by(AgentRun.updated_at.desc(), AgentRun.id.desc())
+    if sprint:
+        statement = statement.where(AgentRun.validation_sprint_id == sprint.id)
+    runs = session.exec(statement).all()
+    for run in runs:
+        if run.evidence_items:
+            return run
+    return None
+
+
+def _evidence_for_product(session: Session, product_id: int) -> list[EvidenceItem]:
+    return session.exec(
+        select(EvidenceItem)
+        .where(EvidenceItem.product_opportunity_id == product_id)
+        .order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())
+    ).all()
+
+
 def build_sync_failures(session: Session) -> list[SyncFailureRead]:
     items: list[SyncFailureRead] = []
     for resource_type, resource_key, model in SYNC_FAILURE_MODELS:
@@ -199,6 +237,7 @@ def build_sync_failures(session: Session) -> list[SyncFailureRead]:
                 or getattr(record, "summary", None)
                 or getattr(record, "storefront_name", None)
                 or getattr(record, "build_name", None)
+                or getattr(record, "source_title", None)
             )
             items.append(
                 SyncFailureRead(
@@ -221,6 +260,8 @@ def build_next_action_queue(
     budget_warning: str | None,
     top_opportunities: list[ProductOpportunity],
     active_validation_sprints: list[ValidationSprint],
+    stale_evidence_count: int,
+    evidence_needs_review_count: int,
 ) -> list[NextActionRead]:
     queue: list[NextActionRead] = []
 
@@ -261,6 +302,26 @@ def build_next_action_queue(
                 detail=budget_warning,
                 href="/records/finance-snapshots",
                 priority="high",
+            )
+        )
+
+    if stale_evidence_count:
+        queue.append(
+            NextActionRead(
+                title="Refresh stale evidence",
+                detail=f"{stale_evidence_count} evidence item(s) are older than the current freshness threshold.",
+                href="/evidence-inbox?stale=yes",
+                priority="medium",
+            )
+        )
+
+    if evidence_needs_review_count:
+        queue.append(
+            NextActionRead(
+                title="Review newly fetched evidence",
+                detail=f"{evidence_needs_review_count} evidence item(s) still need founder review.",
+                href="/evidence-inbox?capture_status=needs_review",
+                priority="medium",
             )
         )
 
@@ -413,6 +474,9 @@ def build_market_decision_summary(session: Session) -> MarketDecisionSummary:
     south_africa_study = None
     united_states_study = None
     supplier_options: list[Supplier] = []
+    south_africa_evidence: list[EvidenceItem] = []
+    united_states_evidence: list[EvidenceItem] = []
+    supplier_evidence: list[EvidenceItem] = []
     open_gates: list[ApprovalGate] = []
     supporting_runs: list[AgentRun] = []
 
@@ -432,6 +496,19 @@ def build_market_decision_summary(session: Session) -> MarketDecisionSummary:
         supplier_options = session.exec(
             select(Supplier).where(Supplier.product_opportunity_id == product_id).order_by(Supplier.created_at.desc())
         ).all()
+        product_evidence = _evidence_for_product(session, product_id)
+        south_africa_evidence = [
+            item for item in product_evidence if item.target_market == Market.SOUTH_AFRICA and item.capture_status != EvidenceCaptureStatus.ARCHIVED
+        ]
+        united_states_evidence = [
+            item for item in product_evidence if item.target_market == Market.UNITED_STATES and item.capture_status != EvidenceCaptureStatus.ARCHIVED
+        ]
+        supplier_evidence = [
+            item
+            for item in product_evidence
+            if item.evidence_kind in {EvidenceKind.SUPPLIER_PAGE, EvidenceKind.SUPPLIER_QUOTE}
+            and item.capture_status != EvidenceCaptureStatus.ARCHIVED
+        ]
         open_gates = session.exec(
             select(ApprovalGate)
             .where(ApprovalGate.product_opportunity_id == product_id)
@@ -461,6 +538,9 @@ def build_market_decision_summary(session: Session) -> MarketDecisionSummary:
         south_africa_study=MarketStudyRead.model_validate(south_africa_study) if south_africa_study else None,
         united_states_study=MarketStudyRead.model_validate(united_states_study) if united_states_study else None,
         supplier_options=[SupplierRead.model_validate(item) for item in supplier_options],
+        south_africa_evidence=[EvidenceItemRead.model_validate(item) for item in south_africa_evidence],
+        united_states_evidence=[EvidenceItemRead.model_validate(item) for item in united_states_evidence],
+        supplier_evidence=[EvidenceItemRead.model_validate(item) for item in supplier_evidence],
         supporting_agent_runs=[AgentRunRead.model_validate(item) for item in supporting_runs],
         open_gates=[ApprovalGateRead.model_validate(item) for item in open_gates],
     )
@@ -498,9 +578,12 @@ def build_sprint_command_snapshot(session: Session) -> SprintCommandSnapshot:
             work_items=[],
             agent_runs=[],
             approval_gates=[],
+            evidence_items=[],
             market_decision_pack=None,
             launch_readiness_checklist=None,
             storefront_brief=None,
+            evidence_requirements=[],
+            latest_evidence_backed_agent_run=None,
             next_founder_decision=None,
         )
 
@@ -521,10 +604,28 @@ def build_sprint_command_snapshot(session: Session) -> SprintCommandSnapshot:
         .where(ApprovalGate.product_opportunity_id == active_sprint.product_opportunity_id)
         .order_by(ApprovalGate.created_at.desc())
     ).all()
+    evidence_items = session.exec(
+        select(EvidenceItem)
+        .where(EvidenceItem.product_opportunity_id == active_sprint.product_opportunity_id)
+        .order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())
+    ).all()
     due_gates = [gate for gate in approval_gates if gate.gate_status in {GateStatus.PENDING, GateStatus.BLOCKED}]
     pack = get_latest_market_decision_pack(session, sprint=active_sprint)
     checklist = get_latest_launch_readiness(session, sprint=active_sprint)
     brief = get_latest_storefront_brief(session, sprint=active_sprint)
+    latest_evidence_backed_run = get_latest_evidence_backed_agent_run(session, sprint=active_sprint)
+
+    evidence_requirements: list[str] = []
+    if not any(item.target_market == Market.SOUTH_AFRICA for item in evidence_items):
+        evidence_requirements.append("Capture South Africa market evidence.")
+    if not any(item.target_market == Market.UNITED_STATES for item in evidence_items):
+        evidence_requirements.append("Capture United States market evidence.")
+    if not any(item.evidence_kind in {EvidenceKind.SUPPLIER_PAGE, EvidenceKind.SUPPLIER_QUOTE} for item in evidence_items):
+        evidence_requirements.append("Capture supplier evidence or quotes.")
+    if not any(run.artifact_type == ArtifactType.MARKET_DECISION_PACK and run.evidence_items for run in agent_runs):
+        evidence_requirements.append("Link evidence to the market decision recommendation.")
+    if not any(run.artifact_type == ArtifactType.SUPPLIER_ECONOMICS_SHEET and run.evidence_items for run in agent_runs):
+        evidence_requirements.append("Link evidence to the supplier and unit economics review.")
 
     return SprintCommandSnapshot(
         as_of=datetime.now(UTC),
@@ -533,9 +634,12 @@ def build_sprint_command_snapshot(session: Session) -> SprintCommandSnapshot:
         work_items=[WorkItemRead.model_validate(item) for item in work_items],
         agent_runs=[AgentRunRead.model_validate(item) for item in agent_runs],
         approval_gates=[ApprovalGateRead.model_validate(item) for item in approval_gates],
+        evidence_items=[EvidenceItemRead.model_validate(item) for item in evidence_items],
         market_decision_pack=MarketDecisionPackRead.model_validate(pack) if pack else None,
         launch_readiness_checklist=LaunchReadinessChecklistRead.model_validate(checklist) if checklist else None,
         storefront_brief=StorefrontBriefRead.model_validate(brief) if brief else None,
+        evidence_requirements=evidence_requirements,
+        latest_evidence_backed_agent_run=AgentRunRead.model_validate(latest_evidence_backed_run) if latest_evidence_backed_run else None,
         next_founder_decision=_next_founder_decision(work_items, due_gates),
     )
 
@@ -647,12 +751,14 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
     )
     recent_agent_runs = session.exec(select(AgentRun).order_by(AgentRun.created_at.desc()).limit(5)).all()
     last_decision = session.exec(select(Decision).order_by(Decision.decided_on.desc(), Decision.created_at.desc())).first()
+    evidence_items = session.exec(select(EvidenceItem).order_by(EvidenceItem.updated_at.desc(), EvidenceItem.id.desc())).all()
 
     current_sprint = active_validation_sprints[0] if active_validation_sprints else None
     market_pack = get_latest_market_decision_pack(session, sprint=current_sprint)
     checklist = get_latest_launch_readiness(session, sprint=current_sprint)
     storefront_brief = get_latest_storefront_brief(session, sprint=current_sprint)
     site_build_spec = get_latest_site_build_spec(session, sprint=current_sprint)
+    latest_evidence_backed_agent_run = get_latest_evidence_backed_agent_run(session, sprint=current_sprint)
 
     active_experiment_count = len(
         session.exec(
@@ -695,6 +801,10 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
             budget_warning = "Monthly spend is above 80 percent of the cap. Keep new tests tightly constrained."
 
     sync_failures = build_sync_failures(session)
+    stale_evidence_count = len([item for item in evidence_items if is_stale_evidence(item)])
+    evidence_needs_review_count = len(
+        [item for item in evidence_items if item.capture_status == EvidenceCaptureStatus.NEEDS_REVIEW]
+    )
     next_action_queue = build_next_action_queue(
         actionable_work_items=actionable_work_items,
         blocked_work_items=blocked_work_items,
@@ -703,6 +813,8 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         budget_warning=budget_warning,
         top_opportunities=top_opportunities,
         active_validation_sprints=active_validation_sprints,
+        stale_evidence_count=stale_evidence_count,
+        evidence_needs_review_count=evidence_needs_review_count,
     )
     top_blocker = next_action_queue[0] if next_action_queue else None
     next_founder_decision = _next_founder_decision(actionable_work_items, due_gates)
@@ -727,6 +839,9 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         recent_agent_runs=[AgentRunRead.model_validate(item) for item in recent_agent_runs],
         active_agents=[AgentRead.model_validate(item) for item in active_agents],
         active_workflows=[WorkflowRead.model_validate(item) for item in active_workflows],
+        evidence_item_count=len(evidence_items),
+        stale_evidence_count=stale_evidence_count,
+        evidence_needs_review_count=evidence_needs_review_count,
         sync_failures=sync_failures,
         next_action_queue=next_action_queue,
         last_decision=DecisionRead.model_validate(last_decision) if last_decision else None,
@@ -739,6 +854,7 @@ def build_control_tower_snapshot(session: Session) -> ControlTowerSnapshot:
         market_decision_status=market_pack.status if market_pack else None,
         recommended_market=market_pack.recommended_market if market_pack else None,
         approved_market=market_pack.approved_market if market_pack else None,
+        latest_evidence_backed_agent_run=AgentRunRead.model_validate(latest_evidence_backed_agent_run) if latest_evidence_backed_agent_run else None,
         top_blocker=top_blocker,
         next_founder_decision=next_founder_decision,
         budget_warning=budget_warning,

@@ -29,6 +29,12 @@
         <span>{{ field.label }}</span>
         {% if field.kind == "textarea" %}
         <textarea name="{{ field.name }}" rows="{{ field.rows }}" {% if field.required %}required{% endif %}>{{ field_value(record, field) }}</textarea>
+        {% elif field.kind == "multiselect" %}
+        <select name="{{ field.name }}" multiple size="6" {% if field.required %}required{% endif %}>
+          {% for value, label in (field.options or options_map.get(field.name, [])) %}
+          <option value="{{ value }}" {% if value|string in field_value(record, field) %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
         {% elif field.kind == "select" %}
         <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
           <option value=""></option>
@@ -72,6 +78,11 @@
       <form method="post" action="/records/{{ resource.key }}/{{ record.id }}/sync">
         <button type="submit" class="button-secondary">Resync to GitHub</button>
       </form>
+      {% if resource.key == "evidence-items" and record.source_url %}
+      <form method="post" action="/records/{{ resource.key }}/{{ record.id }}/fetch">
+        <button type="submit" class="button-secondary">Fetch Source Metadata</button>
+      </form>
+      {% endif %}
     </div>
     {% endif %}
 

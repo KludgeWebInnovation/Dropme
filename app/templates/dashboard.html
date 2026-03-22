@@ -42,6 +42,16 @@
     <h2>{{ summary.top_blocker.title if summary.top_blocker else "Clear" }}</h2>
     <span>{{ summary.top_blocker.priority if summary.top_blocker else "No urgent blocker" }}</span>
   </article>
+  <article class="metric-card">
+    <p>Evidence Inbox</p>
+    <h2>{{ summary.evidence_item_count }}</h2>
+    <span>{{ summary.evidence_needs_review_count }} need review</span>
+  </article>
+  <article class="metric-card">
+    <p>Evidence Freshness</p>
+    <h2>{{ summary.stale_evidence_count }}</h2>
+    <span>stale items</span>
+  </article>
 </section>
 
 {% if summary.budget_warning %}
@@ -85,6 +95,20 @@
 </section>
 
 <section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Latest Evidence-Backed Recommendation</h3>
+      <span>{% if summary.latest_evidence_backed_agent_run %}{{ summary.latest_evidence_backed_agent_run.run_status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if summary.latest_evidence_backed_agent_run %}
+    <p><strong><a href="/records/agent-runs/{{ summary.latest_evidence_backed_agent_run.id }}">{{ summary.latest_evidence_backed_agent_run.artifact_type.value.replace("_", " ") }}</a></strong></p>
+    <p>{{ summary.latest_evidence_backed_agent_run.conclusion or summary.latest_evidence_backed_agent_run.summary }}</p>
+    <p>Next action: {{ summary.latest_evidence_backed_agent_run.recommended_next_action or "Review and decide." }}</p>
+    {% else %}
+    <p>No evidence-backed agent recommendation has been logged yet.</p>
+    {% endif %}
+  </article>
+
   <article class="panel">
     <div class="panel-header">
       <h3>Next Founder Decision</h3>

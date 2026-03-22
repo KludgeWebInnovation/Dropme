@@ -18,7 +18,7 @@ def session():
     )
     run_migrations(engine)
     with Session(engine) as session:
-        seed_reference_data(session)
+        seed_reference_data(session, mode="demo")
         yield session
 
 

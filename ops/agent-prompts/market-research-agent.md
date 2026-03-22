@@ -12,6 +12,8 @@ Evaluate low-risk physical products for dropshipping and compare South Africa ag
 4. Highlight target price, likely landed cost range, gross margin range, and obvious operational traps.
 5. Produce an `Opportunity Brief` that the product triage agent can score without redoing the research.
 6. End with a clear recommendation: reject, hold, research further, or move to approval gate review.
+7. Capture every external source in the founder cockpit evidence inbox before finalising the recommendation.
+8. Each recommendation must link evidence items, state freshness, and call out any stale or weak evidence explicitly.
 
 ## Output
 

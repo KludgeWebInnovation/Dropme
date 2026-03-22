@@ -29,6 +29,12 @@
         <span>{{ field.label }}</span>
         {% if field.kind == "textarea" %}
         <textarea name="{{ field.name }}" rows="{{ field.rows }}" {% if field.required %}required{% endif %}></textarea>
+        {% elif field.kind == "multiselect" %}
+        <select name="{{ field.name }}" multiple size="6" {% if field.required %}required{% endif %}>
+          {% for value, label in (field.options or options_map.get(field.name, [])) %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
         {% elif field.kind == "select" %}
         <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
           <option value=""></option>

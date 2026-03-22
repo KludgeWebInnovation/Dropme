@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}Evidence Inbox | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Evidence Inbox</p>
+    <h1>Live Evidence Inbox</h1>
+    <p class="lede">Capture real market and supplier evidence, fetch source metadata, and review what the agents are actually using.</p>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h3>Filter Evidence</h3>
+    <span>{{ items|length }} result(s)</span>
+  </div>
+  <form method="get" action="/evidence-inbox" class="form-grid">
+    <label class="field">
+      <span>Product</span>
+      <select name="product_id">
+        <option value=""></option>
+        {% for value, label in options_map.get("product_opportunity_id", []) %}
+        <option value="{{ value }}" {% if filters.product_id == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Target Market</span>
+      <select name="target_market">
+        <option value=""></option>
+        {% for value, label in resource.fields[3].options %}
+        <option value="{{ value }}" {% if filters.target_market == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Evidence Kind</span>
+      <select name="evidence_kind">
+        <option value=""></option>
+        {% for value, label in resource.fields[2].options %}
+        <option value="{{ value }}" {% if filters.evidence_kind == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Capture Status</span>
+      <select name="capture_status">
+        <option value=""></option>
+        {% for value, label in resource.fields[8].options %}
+        <option value="{{ value }}" {% if filters.capture_status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Founder Verdict</span>
+      <select name="founder_verdict">
+        <option value=""></option>
+        {% for value, label in resource.fields[19].options %}
+        <option value="{{ value }}" {% if filters.founder_verdict == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Stale Only</span>
+      <select name="stale">
+        <option value=""></option>
+        <option value="yes" {% if filters.stale == "yes" %}selected{% endif %}>Yes</option>
+      </select>
+    </label>
+    <button type="submit" class="button-secondary">Apply Filters</button>
+  </form>
+</section>
+
+<section class="workspace-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Add Evidence</h3>
+      <span>Manual or URL-backed</span>
+    </div>
+    <form method="post" action="/records/evidence-items" class="form-grid">
+      {% for field in resource.fields %}
+      <label class="field">
+        <span>{{ field.label }}</span>
+        {% if field.kind == "textarea" %}
+        <textarea name="{{ field.name }}" rows="{{ field.rows }}" {% if field.required %}required{% endif %}></textarea>
+        {% elif field.kind == "select" %}
+        <select name="{{ field.name }}" {% if field.required %}required{% endif %}>
+          <option value=""></option>
+          {% for value, label in (field.options or options_map.get(field.name, [])) %}
+          <option value="{{ value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% elif field.kind == "checkbox" %}
+        <input type="checkbox" name="{{ field.name }}" />
+        {% else %}
+        <input
+          type="{{ field.kind if field.kind not in ['textarea', 'select'] else 'text' }}"
+          name="{{ field.name }}"
+          {% if field.step %}step="{{ field.step }}"{% endif %}
+          {% if field.required %}required{% endif %}
+        />
+        {% endif %}
+      </label>
+      {% endfor %}
+      <button type="submit" class="button-primary">Create Evidence Item</button>
+    </form>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Captured Evidence</h3>
+      <span>Open detail to review or fetch</span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Kind</th>
+          <th>Status</th>
+          <th>Market</th>
+          <th>Verdict</th>
+          <th>Open</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td>{{ item.source_title or item.source_url or ("Evidence #" ~ item.id) }}</td>
+          <td>{{ item.evidence_kind.value.replace("_", " ") }}</td>
+          <td>{{ item.capture_status.value.replace("_", " ") }}</td>
+          <td>{{ item.target_market.value.replace("_", " ") if item.target_market else "-" }}</td>
+          <td>{{ item.founder_verdict.value if item.founder_verdict else "-" }}</td>
+          <td><a href="/records/evidence-items/{{ item.id }}">Open</a></td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6">No evidence items match the current filters.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </article>
+</section>
+{% endblock %}

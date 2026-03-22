@@ -1,5 +1,6 @@
 import os
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -18,6 +19,9 @@ class Settings(BaseModel):
     github_token: str | None = None
     github_branch: str = "main"
     private_app_url: str | None = None
+    seed_mode: Literal["demo", "empty"] = "demo"
+    fetch_timeout_seconds: int = 10
+    fetch_user_agent: str = "dropship-os/1.0"
 
     @property
     def github_sync_configured(self) -> bool:
@@ -40,4 +44,7 @@ def get_settings() -> Settings:
         github_token=os.getenv("GITHUB_TOKEN"),
         github_branch=os.getenv("GITHUB_BRANCH", "main"),
         private_app_url=os.getenv("PRIVATE_APP_URL"),
+        seed_mode=os.getenv("SEED_MODE", "demo"),
+        fetch_timeout_seconds=int(os.getenv("FETCH_TIMEOUT_SECONDS", "10")),
+        fetch_user_agent=os.getenv("FETCH_USER_AGENT", "dropship-os/1.0"),
     )

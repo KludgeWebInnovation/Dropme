@@ -10,9 +10,13 @@ from app.models import (
     ArtifactType,
     DecisionBase,
     DecisionStatus,
+    EvidenceCaptureStatus,
+    EvidenceItemBase,
+    EvidenceKind,
     ExperimentBase,
     ExperimentStatus,
     FinanceSnapshotBase,
+    FounderVerdict,
     GateStatus,
     LaunchReadinessChecklistBase,
     LaunchReadinessStatus,
@@ -320,7 +324,7 @@ class WorkItemRead(WorkItemBase):
 
 
 class AgentRunCreate(AgentRunBase):
-    pass
+    evidence_item_ids: list[int] = []
 
 
 class AgentRunUpdate(SQLModel):
@@ -331,14 +335,57 @@ class AgentRunUpdate(SQLModel):
     artifact_type: ArtifactType | None = None
     run_status: AgentRunStatus | None = None
     summary: str | None = None
+    conclusion: str | None = None
+    key_evidence_bullets: str | None = None
+    tradeoffs: str | None = None
+    confidence_score: float | None = None
+    freshness_warning: str | None = None
+    recommended_next_action: str | None = None
     recommendation: str | None = None
     output_markdown: str | None = None
     source_notes: str | None = None
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
+    evidence_item_ids: list[int] | None = None
 
 
 class AgentRunRead(AgentRunBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+    evidence_item_ids: list[int] = []
+
+    model_config = {"from_attributes": True}
+
+
+class EvidenceItemCreate(EvidenceItemBase):
+    pass
+
+
+class EvidenceItemUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    evidence_kind: EvidenceKind | None = None
+    target_market: Market | None = None
+    source_url: str | None = None
+    canonical_url: str | None = None
+    source_title: str | None = None
+    source_domain: str | None = None
+    capture_status: EvidenceCaptureStatus | None = None
+    captured_at: datetime | None = None
+    last_fetched_at: datetime | None = None
+    freshness_date: date | None = None
+    meta_description: str | None = None
+    structured_notes: str | None = None
+    extracted_summary: str | None = None
+    price_signal_zar: float | None = None
+    shipping_signal: str | None = None
+    moq_units: int | None = None
+    supplier_lead_time_days: int | None = None
+    founder_verdict: FounderVerdict | None = None
+
+
+class EvidenceItemRead(EvidenceItemBase, FileSyncMetadataRead):
     id: int
     created_at: datetime
     updated_at: datetime
@@ -548,6 +595,9 @@ class MarketDecisionSummary(SQLModel):
     south_africa_study: MarketStudyRead | None = None
     united_states_study: MarketStudyRead | None = None
     supplier_options: list[SupplierRead]
+    south_africa_evidence: list[EvidenceItemRead]
+    united_states_evidence: list[EvidenceItemRead]
+    supplier_evidence: list[EvidenceItemRead]
     supporting_agent_runs: list[AgentRunRead]
     open_gates: list[ApprovalGateRead]
 
@@ -559,9 +609,12 @@ class SprintCommandSnapshot(SQLModel):
     work_items: list[WorkItemRead]
     agent_runs: list[AgentRunRead]
     approval_gates: list[ApprovalGateRead]
+    evidence_items: list[EvidenceItemRead]
     market_decision_pack: MarketDecisionPackRead | None = None
     launch_readiness_checklist: LaunchReadinessChecklistRead | None = None
     storefront_brief: StorefrontBriefRead | None = None
+    evidence_requirements: list[str]
+    latest_evidence_backed_agent_run: AgentRunRead | None = None
     next_founder_decision: NextActionRead | None = None
 
 
@@ -596,6 +649,9 @@ class ControlTowerSnapshot(SQLModel):
     recent_agent_runs: list[AgentRunRead]
     active_agents: list[AgentRead]
     active_workflows: list[WorkflowRead]
+    evidence_item_count: int
+    stale_evidence_count: int
+    evidence_needs_review_count: int
     sync_failures: list[SyncFailureRead]
     next_action_queue: list[NextActionRead]
     last_decision: DecisionRead | None = None
@@ -608,6 +664,7 @@ class ControlTowerSnapshot(SQLModel):
     market_decision_status: MarketDecisionStatus | None = None
     recommended_market: Market | None = None
     approved_market: Market | None = None
+    latest_evidence_backed_agent_run: AgentRunRead | None = None
     top_blocker: NextActionRead | None = None
     next_founder_decision: NextActionRead | None = None
     budget_warning: str | None = None

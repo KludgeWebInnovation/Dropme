@@ -16,6 +16,7 @@ from app.models import (
     AgentRun,
     ApprovalGate,
     Decision,
+    EvidenceItem,
     Experiment,
     GitHubFileSyncFields,
     GitHubIssueSyncFields,
@@ -288,6 +289,42 @@ def render_supplier_markdown(supplier: Supplier, opportunity: ProductOpportunity
     return FileSyncPayload(path=path, content=content, message=f"Sync supplier review #{supplier.id}")
 
 
+def render_evidence_item_markdown(item: EvidenceItem, opportunity: ProductOpportunity | None) -> FileSyncPayload:
+    slug_source = item.source_title or item.source_domain or f"evidence-{item.id}"
+    path = f"ops/evidence/generated/{item.id:04d}-{slugify(slug_source)}.md"
+    content = f"""# Evidence Item
+
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Evidence kind: {item.evidence_kind.value}
+- Target market: {item.target_market.value if item.target_market else 'unassigned'}
+- Capture status: {item.capture_status.value}
+- Founder verdict: {item.founder_verdict.value if item.founder_verdict else 'unreviewed'}
+- Source title: {item.source_title or 'Untitled source'}
+- Source domain: {item.source_domain or 'Unknown'}
+- Source URL: {item.source_url or 'Manual evidence'}
+- Canonical URL: {item.canonical_url or 'Not captured'}
+- Freshness date: {item.freshness_date or 'Unknown'}
+- Last fetched at: {item.last_fetched_at or 'Never'}
+
+## Normalized Summary
+
+{item.extracted_summary or 'No extracted summary yet.'}
+
+## Structured Notes
+
+{item.structured_notes or 'No structured notes yet.'}
+
+## Signals
+
+- Price signal (ZAR): {item.price_signal_zar if item.price_signal_zar is not None else 'n/a'}
+- Shipping signal: {item.shipping_signal or 'n/a'}
+- MOQ units: {item.moq_units if item.moq_units is not None else 'n/a'}
+- Supplier lead time (days): {item.supplier_lead_time_days if item.supplier_lead_time_days is not None else 'n/a'}
+- Meta description: {item.meta_description or 'n/a'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync evidence item #{item.id}")
+
+
 def render_market_decision_markdown(pack: MarketDecisionPack, opportunity: ProductOpportunity | None) -> FileSyncPayload:
     path = f"ops/market-decisions/generated/{pack.id:04d}-{slugify(opportunity.name if opportunity else 'market-decision')}.md"
     content = f"""# Market Decision Pack
@@ -554,6 +591,12 @@ def render_agent_run_markdown(
     agent_slug = slugify(agent.name if agent else "agent")
     product_slug = slugify(opportunity.name if opportunity else "general")
     path = f"ops/agent-runs/generated/{run.artifact_type.value}/{run.id:04d}-{agent_slug}-{product_slug}.md"
+    evidence_lines = []
+    for item in run.evidence_items:
+        label = item.source_title or f"Evidence #{item.id}"
+        reference = item.source_url or f"internal://evidence/{item.id}"
+        evidence_lines.append(f"- {label} ({item.evidence_kind.value}) -> {reference}")
+    evidence_block = "\n".join(evidence_lines) if evidence_lines else "- No linked evidence items."
     content = f"""# Agent Run
 
 - Agent: {agent.name if agent else 'Unknown'}
@@ -562,6 +605,10 @@ def render_agent_run_markdown(
 - Product: {opportunity.name if opportunity else 'Unknown'}
 - Validation sprint: {sprint.sprint_name if sprint else 'None'}
 - Work item: {work_item.title if work_item else 'None'}
+- Conclusion: {run.conclusion or 'No conclusion recorded.'}
+- Confidence score: {run.confidence_score if run.confidence_score is not None else 'n/a'}
+- Freshness warning: {run.freshness_warning or 'None'}
+- Recommended next action: {run.recommended_next_action or 'None'}
 - Recommendation: {run.recommendation or 'No recommendation provided.'}
 - Reviewed by: {run.reviewed_by or 'Unreviewed'}
 - Reviewed at: {run.reviewed_at}
@@ -569,6 +616,18 @@ def render_agent_run_markdown(
 ## Summary
 
 {run.summary}
+
+## Key Evidence
+
+{run.key_evidence_bullets or 'No key evidence bullets recorded.'}
+
+## Tradeoffs
+
+{run.tradeoffs or 'No explicit tradeoffs recorded.'}
+
+## Linked Evidence
+
+{evidence_block}
 
 ## Output
 
@@ -600,6 +659,8 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
         f"- Active experiments: {snapshot.active_experiment_count}",
         f"- Active validation sprints: {snapshot.active_validation_sprint_count}",
         f"- Open approval gates: {snapshot.open_gate_count}",
+        f"- Evidence items: {snapshot.evidence_item_count}",
+        f"- Stale evidence items: {snapshot.stale_evidence_count}",
         f"- Sync failures: {len(snapshot.sync_failures)}",
         f"- Market decision status: {snapshot.market_decision_status.value if snapshot.market_decision_status else 'not started'}",
         f"- Launch readiness score: {snapshot.launch_readiness_score_pct if snapshot.launch_readiness_score_pct is not None else 'n/a'}",
@@ -632,6 +693,16 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
             lines.append(f"- {gate.gate_name} ({gate.gate_status.value}) due {gate.due_date}")
     else:
         lines.append("- No due gates in the next 7 days.")
+    lines.extend(["", "## Evidence Health", ""])
+    lines.append(f"- Total evidence items: {snapshot.evidence_item_count}")
+    lines.append(f"- Stale evidence items: {snapshot.stale_evidence_count}")
+    lines.append(f"- Evidence waiting for founder review: {snapshot.evidence_needs_review_count}")
+    if snapshot.latest_evidence_backed_agent_run:
+        lines.append(
+            f"- Latest evidence-backed recommendation: {snapshot.latest_evidence_backed_agent_run.artifact_type.value} -> {snapshot.latest_evidence_backed_agent_run.recommended_next_action or snapshot.latest_evidence_backed_agent_run.recommendation or snapshot.latest_evidence_backed_agent_run.summary}"
+        )
+    else:
+        lines.append("- No evidence-backed agent recommendation captured yet.")
     lines.extend(["", "## Market Decision", ""])
     if snapshot.market_decision_pack:
         lines.append(
@@ -664,6 +735,8 @@ def get_resource_type(record: Any) -> str:
         return "market study"
     if isinstance(record, Supplier):
         return "supplier"
+    if isinstance(record, EvidenceItem):
+        return "evidence item"
     if isinstance(record, Experiment):
         return "experiment"
     if isinstance(record, ApprovalGate):
@@ -732,6 +805,11 @@ class GitHubSyncService:
                 record.github_blob_sha = result.sha
             elif isinstance(record, Supplier):
                 payload = render_supplier_markdown(record, session.get(ProductOpportunity, record.product_opportunity_id))
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, EvidenceItem):
+                payload = render_evidence_item_markdown(record, session.get(ProductOpportunity, record.product_opportunity_id))
                 result = client.upsert_file(payload, record.github_blob_sha)
                 record.github_path = result.path
                 record.github_blob_sha = result.sha

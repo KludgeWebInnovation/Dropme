@@ -5,3 +5,5 @@ def test_dashboard_renders(client):
     assert "Executive Cockpit" in response.text
     assert "Reusable Pet Hair Remover Roller" in response.text
     assert "Market Decision" in response.text
+    assert "Latest Evidence-Backed Recommendation" in response.text
+    assert "Evidence Inbox" in response.text

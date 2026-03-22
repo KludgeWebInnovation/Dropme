@@ -158,6 +158,29 @@ class SiteBuildSpecStatus(str, Enum):
     PUBLISHED = "published"
 
 
+class EvidenceKind(str, Enum):
+    MARKET_PAGE = "market_page"
+    MARKETPLACE_LISTING = "marketplace_listing"
+    COMPETITOR_PAGE = "competitor_page"
+    SUPPLIER_PAGE = "supplier_page"
+    SUPPLIER_QUOTE = "supplier_quote"
+    MANUAL_NOTE = "manual_note"
+
+
+class EvidenceCaptureStatus(str, Enum):
+    PENDING = "pending"
+    FETCHED = "fetched"
+    NEEDS_REVIEW = "needs_review"
+    FAILED = "failed"
+    ARCHIVED = "archived"
+
+
+class FounderVerdict(str, Enum):
+    USEFUL = "useful"
+    WEAK = "weak"
+    REJECT = "reject"
+
+
 class SyncStatus(str, Enum):
     PENDING = "pending"
     SYNCED = "synced"
@@ -215,6 +238,7 @@ class ProductOpportunity(ProductOpportunityBase, GitHubIssueSyncFields, table=Tr
     launch_readiness_checklists: list["LaunchReadinessChecklist"] = Relationship(back_populates="product_opportunity")
     storefront_briefs: list["StorefrontBrief"] = Relationship(back_populates="product_opportunity")
     site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="product_opportunity")
+    evidence_items: list["EvidenceItem"] = Relationship(back_populates="product_opportunity")
 
 
 class MarketStudyBase(SQLModel):
@@ -439,6 +463,7 @@ class ValidationSprint(ValidationSprintBase, GitHubFileSyncFields, table=True):
     launch_readiness_checklists: list["LaunchReadinessChecklist"] = Relationship(back_populates="validation_sprint")
     storefront_briefs: list["StorefrontBrief"] = Relationship(back_populates="validation_sprint")
     site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="validation_sprint")
+    evidence_items: list["EvidenceItem"] = Relationship(back_populates="validation_sprint")
 
 
 class WorkItemBase(SQLModel):
@@ -478,11 +503,24 @@ class AgentRunBase(SQLModel):
     artifact_type: ArtifactType
     run_status: AgentRunStatus = Field(default=AgentRunStatus.READY_FOR_REVIEW)
     summary: str
+    conclusion: str | None = Field(default=None)
+    key_evidence_bullets: str | None = Field(default=None)
+    tradeoffs: str | None = Field(default=None)
+    confidence_score: float | None = Field(default=None)
+    freshness_warning: str | None = Field(default=None)
+    recommended_next_action: str | None = Field(default=None)
     recommendation: str | None = Field(default=None)
     output_markdown: str
     source_notes: str | None = Field(default=None)
     reviewed_by: str | None = Field(default=None)
     reviewed_at: datetime | None = Field(default=None)
+
+
+class AgentRunEvidenceLink(SQLModel, table=True):
+    __tablename__ = "agent_run_evidence_links"
+
+    agent_run_id: int | None = Field(default=None, foreign_key="agent_runs.id", primary_key=True)
+    evidence_item_id: int | None = Field(default=None, foreign_key="evidence_items.id", primary_key=True)
 
 
 class AgentRun(AgentRunBase, GitHubFileSyncFields, table=True):
@@ -496,6 +534,46 @@ class AgentRun(AgentRunBase, GitHubFileSyncFields, table=True):
     product_opportunity: ProductOpportunity | None = Relationship(back_populates="agent_runs")
     validation_sprint: ValidationSprint | None = Relationship(back_populates="agent_runs")
     work_item: WorkItem | None = Relationship(back_populates="agent_runs")
+    evidence_items: list["EvidenceItem"] = Relationship(back_populates="agent_runs", link_model=AgentRunEvidenceLink)
+
+    @property
+    def evidence_item_ids(self) -> list[int]:
+        return [item.id for item in self.evidence_items if item.id is not None]
+
+
+class EvidenceItemBase(SQLModel):
+    product_opportunity_id: int = Field(foreign_key="product_opportunities.id")
+    validation_sprint_id: int | None = Field(default=None, foreign_key="validation_sprints.id")
+    evidence_kind: EvidenceKind
+    target_market: Market | None = Field(default=None)
+    source_url: str | None = Field(default=None)
+    canonical_url: str | None = Field(default=None)
+    source_title: str | None = Field(default=None)
+    source_domain: str | None = Field(default=None)
+    capture_status: EvidenceCaptureStatus = Field(default=EvidenceCaptureStatus.PENDING)
+    captured_at: datetime | None = Field(default=None)
+    last_fetched_at: datetime | None = Field(default=None)
+    freshness_date: date | None = Field(default=None)
+    meta_description: str | None = Field(default=None)
+    structured_notes: str | None = Field(default=None)
+    extracted_summary: str | None = Field(default=None)
+    price_signal_zar: float | None = Field(default=None)
+    shipping_signal: str | None = Field(default=None)
+    moq_units: int | None = Field(default=None)
+    supplier_lead_time_days: int | None = Field(default=None)
+    founder_verdict: FounderVerdict | None = Field(default=None)
+
+
+class EvidenceItem(EvidenceItemBase, GitHubFileSyncFields, table=True):
+    __tablename__ = "evidence_items"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    product_opportunity: ProductOpportunity | None = Relationship(back_populates="evidence_items")
+    validation_sprint: ValidationSprint | None = Relationship(back_populates="evidence_items")
+    agent_runs: list[AgentRun] = Relationship(back_populates="evidence_items", link_model=AgentRunEvidenceLink)
 
 
 class MarketDecisionPackBase(SQLModel):

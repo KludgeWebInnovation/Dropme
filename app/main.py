@@ -23,7 +23,7 @@ def create_app(*, run_startup: bool = True) -> FastAPI:
         if run_startup:
             create_db_and_tables()
             with Session(engine) as session:
-                seed_reference_data(session)
+                seed_reference_data(session, mode=settings.seed_mode)
         yield
 
     app = FastAPI(

@@ -1,8 +1,11 @@
 from sqlmodel import select
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, create_engine
 
 from app.control_tower import build_control_tower_snapshot
 from app.models import (
     ApprovalGate,
+    EvidenceItem,
     LaunchReadinessChecklist,
     MarketDecisionPack,
     MarketStudy,
@@ -11,6 +14,8 @@ from app.models import (
     StorefrontBrief,
     Workflow,
 )
+from app.migrations import run_migrations
+from app.seed import seed_reference_data
 
 
 def test_seeded_relationships(session):
@@ -58,6 +63,10 @@ def test_control_tower_rollup(session):
     assert snapshot.blocked_work_items
     assert snapshot.recent_agent_runs
     assert snapshot.last_decision is not None
+    assert snapshot.evidence_item_count >= 1
+    assert snapshot.stale_evidence_count >= 1
+    assert snapshot.evidence_needs_review_count >= 1
+    assert snapshot.latest_evidence_backed_agent_run is not None
 
 
 def test_seeded_workflows_exist(session):
@@ -68,3 +77,17 @@ def test_seeded_workflows_exist(session):
     assert any(item.name == "Validation Sprint Loop" for item in workflows)
     assert any(item.name == "Market Decision Review" for item in workflows)
     assert any(item.name == "Storefront Handoff" for item in workflows)
+
+
+def test_empty_seed_mode_skips_demo_records():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    run_migrations(engine)
+    with Session(engine) as session:
+        seed_reference_data(session, mode="empty")
+
+        assert session.exec(select(ProductOpportunity)).first() is None
+        assert session.exec(select(EvidenceItem)).first() is None
