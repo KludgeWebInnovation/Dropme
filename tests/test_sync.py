@@ -9,6 +9,7 @@ from app.github_sync import (
     render_weekly_review_markdown,
 )
 from app.models import AgentRun, FinanceSnapshot, MarketStudy, ProductOpportunity, SyncStatus, ValidationSprint
+from app.models import LaunchReadinessChecklist, MarketDecisionPack, SiteBuildSpec, StorefrontBrief
 
 
 class FakeGitHubClient:
@@ -82,6 +83,29 @@ def test_agent_run_sync_writes_generated_markdown_path(session):
     assert outcome.sync_status == SyncStatus.SYNCED
     assert run.github_path.startswith("ops/agent-runs/generated/")
     assert run.github_blob_sha == "blob-sha-321"
+
+
+def test_new_cockpit_artifacts_sync_to_generated_markdown_paths(session):
+    service = GitHubSyncService(client=FakeGitHubClient())
+
+    market_pack = session.exec(select(MarketDecisionPack)).first()
+    readiness = session.exec(select(LaunchReadinessChecklist)).first()
+    brief = session.exec(select(StorefrontBrief)).first()
+    spec = session.exec(select(SiteBuildSpec)).first()
+
+    market_outcome = service.sync_record(session, market_pack)
+    readiness_outcome = service.sync_record(session, readiness)
+    brief_outcome = service.sync_record(session, brief)
+    spec_outcome = service.sync_record(session, spec)
+
+    assert market_outcome.sync_status == SyncStatus.SYNCED
+    assert market_pack.github_path.startswith("ops/market-decisions/generated/")
+    assert readiness_outcome.sync_status == SyncStatus.SYNCED
+    assert readiness.github_path.startswith("ops/launch-readiness/generated/")
+    assert brief_outcome.sync_status == SyncStatus.SYNCED
+    assert brief.github_path.startswith("ops/storefront-briefs/generated/")
+    assert spec_outcome.sync_status == SyncStatus.SYNCED
+    assert spec.github_path.startswith("ops/site-build-specs/generated/")
 
 
 def test_control_tower_exposes_sync_failures_and_budget_warning(session):

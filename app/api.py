@@ -3,7 +3,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from sqlmodel import Session, select
 
-from app.control_tower import build_control_tower_snapshot
+from app.control_tower import (
+    build_control_tower_snapshot,
+    build_launch_readiness_summary,
+    build_market_decision_summary,
+    build_sprint_command_snapshot,
+    build_validation_pipeline_snapshot,
+)
 from app.database import get_session
 from app.github_sync import GitHubSyncService
 from app.models import (
@@ -13,8 +19,12 @@ from app.models import (
     Decision,
     Experiment,
     FinanceSnapshot,
+    LaunchReadinessChecklist,
+    MarketDecisionPack,
     MarketStudy,
     ProductOpportunity,
+    SiteBuildSpec,
+    StorefrontBrief,
     Supplier,
     ValidationSprint,
     WorkItem,
@@ -41,6 +51,14 @@ from app.schemas import (
     FinanceSnapshotRead,
     FinanceSnapshotUpdate,
     GitHubSyncResultRead,
+    LaunchReadinessChecklistCreate,
+    LaunchReadinessChecklistRead,
+    LaunchReadinessChecklistUpdate,
+    LaunchReadinessSummary,
+    MarketDecisionPackCreate,
+    MarketDecisionPackRead,
+    MarketDecisionPackUpdate,
+    MarketDecisionSummary,
     MarketStudyCreate,
     MarketStudyRead,
     MarketStudyUpdate,
@@ -48,9 +66,17 @@ from app.schemas import (
     ProductOpportunityCreate,
     ProductOpportunityRead,
     ProductOpportunityUpdate,
+    SiteBuildSpecCreate,
+    SiteBuildSpecRead,
+    SiteBuildSpecUpdate,
+    SprintCommandSnapshot,
+    StorefrontBriefCreate,
+    StorefrontBriefRead,
+    StorefrontBriefUpdate,
     SupplierCreate,
     SupplierRead,
     SupplierUpdate,
+    ValidationPipelineSnapshot,
     ValidationSprintCreate,
     ValidationSprintRead,
     ValidationSprintTransition,
@@ -97,6 +123,26 @@ def to_sync_response(outcome) -> GitHubSyncResultRead:
 @router.get("/control-tower", response_model=ControlTowerSnapshot)
 def get_control_tower(session: SessionDep) -> ControlTowerSnapshot:
     return build_control_tower_snapshot(session)
+
+
+@router.get("/pipeline", response_model=ValidationPipelineSnapshot)
+def get_validation_pipeline(session: SessionDep) -> ValidationPipelineSnapshot:
+    return build_validation_pipeline_snapshot(session)
+
+
+@router.get("/market-decision", response_model=MarketDecisionSummary)
+def get_market_decision_summary(session: SessionDep) -> MarketDecisionSummary:
+    return build_market_decision_summary(session)
+
+
+@router.get("/sprint-command", response_model=SprintCommandSnapshot)
+def get_sprint_command(session: SessionDep) -> SprintCommandSnapshot:
+    return build_sprint_command_snapshot(session)
+
+
+@router.get("/launch-readiness", response_model=LaunchReadinessSummary)
+def get_launch_readiness_summary(session: SessionDep) -> LaunchReadinessSummary:
+    return build_launch_readiness_summary(session)
 
 
 @router.get("/product-opportunities", response_model=list[ProductOpportunityRead])
@@ -476,6 +522,158 @@ def patch_agent_run(record_id: int, payload: AgentRunUpdate, session: SessionDep
 def sync_agent_run(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
     run = get_record_or_404(session, AgentRun, record_id)
     return to_sync_response(manual_sync(session, run, sync_service))
+
+
+@router.get("/market-decision-packs", response_model=list[MarketDecisionPackRead])
+def list_market_decision_packs(session: SessionDep):
+    return session.exec(select(MarketDecisionPack).order_by(MarketDecisionPack.created_at.desc())).all()
+
+
+@router.post("/market-decision-packs", response_model=MarketDecisionPackRead, status_code=status.HTTP_201_CREATED)
+def create_market_decision_pack(
+    payload: MarketDecisionPackCreate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    pack = MarketDecisionPack.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, pack, sync_service)
+    return record
+
+
+@router.get("/market-decision-packs/{record_id}", response_model=MarketDecisionPackRead)
+def get_market_decision_pack(record_id: int, session: SessionDep):
+    return get_record_or_404(session, MarketDecisionPack, record_id)
+
+
+@router.patch("/market-decision-packs/{record_id}", response_model=MarketDecisionPackRead)
+def patch_market_decision_pack(
+    record_id: int,
+    payload: MarketDecisionPackUpdate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    pack = get_record_or_404(session, MarketDecisionPack, record_id)
+    apply_partial_update(pack, payload)
+    record, _ = persist_and_maybe_sync(session, pack, sync_service)
+    return record
+
+
+@router.post("/market-decision-packs/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_market_decision_pack(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    pack = get_record_or_404(session, MarketDecisionPack, record_id)
+    return to_sync_response(manual_sync(session, pack, sync_service))
+
+
+@router.get("/launch-readiness-checklists", response_model=list[LaunchReadinessChecklistRead])
+def list_launch_readiness_checklists(session: SessionDep):
+    return session.exec(select(LaunchReadinessChecklist).order_by(LaunchReadinessChecklist.created_at.desc())).all()
+
+
+@router.post("/launch-readiness-checklists", response_model=LaunchReadinessChecklistRead, status_code=status.HTTP_201_CREATED)
+def create_launch_readiness_checklist(
+    payload: LaunchReadinessChecklistCreate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    checklist = LaunchReadinessChecklist.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, checklist, sync_service)
+    return record
+
+
+@router.get("/launch-readiness-checklists/{record_id}", response_model=LaunchReadinessChecklistRead)
+def get_launch_readiness_checklist(record_id: int, session: SessionDep):
+    return get_record_or_404(session, LaunchReadinessChecklist, record_id)
+
+
+@router.patch("/launch-readiness-checklists/{record_id}", response_model=LaunchReadinessChecklistRead)
+def patch_launch_readiness_checklist(
+    record_id: int,
+    payload: LaunchReadinessChecklistUpdate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    checklist = get_record_or_404(session, LaunchReadinessChecklist, record_id)
+    apply_partial_update(checklist, payload)
+    record, _ = persist_and_maybe_sync(session, checklist, sync_service)
+    return record
+
+
+@router.post("/launch-readiness-checklists/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_launch_readiness_checklist(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    checklist = get_record_or_404(session, LaunchReadinessChecklist, record_id)
+    return to_sync_response(manual_sync(session, checklist, sync_service))
+
+
+@router.get("/storefront-briefs", response_model=list[StorefrontBriefRead])
+def list_storefront_briefs(session: SessionDep):
+    return session.exec(select(StorefrontBrief).order_by(StorefrontBrief.created_at.desc())).all()
+
+
+@router.post("/storefront-briefs", response_model=StorefrontBriefRead, status_code=status.HTTP_201_CREATED)
+def create_storefront_brief(payload: StorefrontBriefCreate, session: SessionDep, sync_service: SyncServiceDep):
+    brief = StorefrontBrief.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, brief, sync_service)
+    return record
+
+
+@router.get("/storefront-briefs/{record_id}", response_model=StorefrontBriefRead)
+def get_storefront_brief(record_id: int, session: SessionDep):
+    return get_record_or_404(session, StorefrontBrief, record_id)
+
+
+@router.patch("/storefront-briefs/{record_id}", response_model=StorefrontBriefRead)
+def patch_storefront_brief(
+    record_id: int,
+    payload: StorefrontBriefUpdate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    brief = get_record_or_404(session, StorefrontBrief, record_id)
+    apply_partial_update(brief, payload)
+    record, _ = persist_and_maybe_sync(session, brief, sync_service)
+    return record
+
+
+@router.post("/storefront-briefs/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_storefront_brief(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    brief = get_record_or_404(session, StorefrontBrief, record_id)
+    return to_sync_response(manual_sync(session, brief, sync_service))
+
+
+@router.get("/site-build-specs", response_model=list[SiteBuildSpecRead])
+def list_site_build_specs(session: SessionDep):
+    return session.exec(select(SiteBuildSpec).order_by(SiteBuildSpec.created_at.desc())).all()
+
+
+@router.post("/site-build-specs", response_model=SiteBuildSpecRead, status_code=status.HTTP_201_CREATED)
+def create_site_build_spec(payload: SiteBuildSpecCreate, session: SessionDep, sync_service: SyncServiceDep):
+    spec = SiteBuildSpec.model_validate(payload)
+    record, _ = persist_and_maybe_sync(session, spec, sync_service)
+    return record
+
+
+@router.get("/site-build-specs/{record_id}", response_model=SiteBuildSpecRead)
+def get_site_build_spec(record_id: int, session: SessionDep):
+    return get_record_or_404(session, SiteBuildSpec, record_id)
+
+
+@router.patch("/site-build-specs/{record_id}", response_model=SiteBuildSpecRead)
+def patch_site_build_spec(
+    record_id: int,
+    payload: SiteBuildSpecUpdate,
+    session: SessionDep,
+    sync_service: SyncServiceDep,
+):
+    spec = get_record_or_404(session, SiteBuildSpec, record_id)
+    apply_partial_update(spec, payload)
+    record, _ = persist_and_maybe_sync(session, spec, sync_service)
+    return record
+
+
+@router.post("/site-build-specs/{record_id}/sync", response_model=GitHubSyncResultRead)
+def sync_site_build_spec(record_id: int, session: SessionDep, sync_service: SyncServiceDep):
+    spec = get_record_or_404(session, SiteBuildSpec, record_id)
+    return to_sync_response(manual_sync(session, spec, sync_service))
 
 
 @router.get("/agents", response_model=list[AgentRead])

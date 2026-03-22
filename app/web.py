@@ -10,7 +10,13 @@ from pydantic import ValidationError
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.control_tower import build_control_tower_snapshot
+from app.control_tower import (
+    build_control_tower_snapshot,
+    build_launch_readiness_summary,
+    build_market_decision_summary,
+    build_sprint_command_snapshot,
+    build_validation_pipeline_snapshot,
+)
 from app.database import get_session
 from app.github_sync import GitHubSyncService
 from app.models import (
@@ -23,12 +29,21 @@ from app.models import (
     DecisionStatus,
     Experiment,
     FinanceSnapshot,
+    LaunchReadinessChecklist,
+    LaunchReadinessStatus,
     Market,
+    MarketDecisionPack,
+    MarketDecisionStatus,
     MarketStudy,
     MarketStudyStatus,
+    OpportunityStatus,
     ProductOpportunity,
     RiskLevel,
+    SiteBuildSpec,
+    SiteBuildSpecStatus,
     SprintDecision,
+    StorefrontBrief,
+    StorefrontBriefStatus,
     Supplier,
     SupplierStatus,
     ValidationSprint,
@@ -50,11 +65,19 @@ from app.schemas import (
     ExperimentUpdate,
     FinanceSnapshotCreate,
     FinanceSnapshotUpdate,
+    LaunchReadinessChecklistCreate,
+    LaunchReadinessChecklistUpdate,
+    MarketDecisionPackCreate,
+    MarketDecisionPackUpdate,
     MarketStudyCreate,
     MarketStudyUpdate,
     OpportunityTransition,
     ProductOpportunityCreate,
     ProductOpportunityUpdate,
+    SiteBuildSpecCreate,
+    SiteBuildSpecUpdate,
+    StorefrontBriefCreate,
+    StorefrontBriefUpdate,
     SupplierCreate,
     SupplierUpdate,
     ValidationSprintCreate,
@@ -340,6 +363,111 @@ RESOURCE_CONFIGS: dict[str, ResourceConfig] = {
         ),
         list_columns=(("artifact_type", "Artifact"), ("run_status", "Status"), ("created_at", "Created"), ("sync_status", "Sync")),
     ),
+    "market-decision-packs": ResourceConfig(
+        key="market-decision-packs",
+        title="Market Decision Packs",
+        model=MarketDecisionPack,
+        create_schema=MarketDecisionPackCreate,
+        update_schema=MarketDecisionPackUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("recommended_market", "Recommended Market", kind="select", required=True, options=enum_options(Market)),
+            FieldSpec("approved_market", "Approved Market", kind="select", options=enum_options(Market)),
+            FieldSpec("status", "Status", kind="select", required=True, options=enum_options(MarketDecisionStatus)),
+            FieldSpec("confidence_score", "Confidence Score", kind="number", step="0.01"),
+            FieldSpec("south_africa_weighted_score", "South Africa Weighted Score", kind="number", step="0.01"),
+            FieldSpec("united_states_weighted_score", "United States Weighted Score", kind="number", step="0.01"),
+            FieldSpec("demand_quality_notes", "Demand Quality Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("competition_intensity_notes", "Competition Intensity Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("delivery_complexity_notes", "Delivery Complexity Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("payment_provider_notes", "Payment Provider Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("support_burden_notes", "Support Burden Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("margin_resilience_notes", "Margin Resilience Notes", kind="textarea", required=True, rows=4),
+            FieldSpec("recommendation_summary", "Recommendation Summary", kind="textarea", required=True, rows=5),
+            FieldSpec("founder_notes", "Founder Notes", kind="textarea", rows=4),
+            FieldSpec("approved_at", "Approved At", kind="datetime-local"),
+        ),
+        list_columns=(("recommended_market", "Recommended"), ("status", "Status"), ("confidence_score", "Confidence"), ("sync_status", "Sync")),
+    ),
+    "launch-readiness-checklists": ResourceConfig(
+        key="launch-readiness-checklists",
+        title="Launch Readiness Checklists",
+        model=LaunchReadinessChecklist,
+        create_schema=LaunchReadinessChecklistCreate,
+        update_schema=LaunchReadinessChecklistUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("market_decision_pack_id", "Market Decision Pack", kind="select", source="market-decision-packs"),
+            FieldSpec("supplier_ready", "Supplier Ready", kind="checkbox"),
+            FieldSpec("offer_ready", "Offer Ready", kind="checkbox"),
+            FieldSpec("creative_ready", "Creative Ready", kind="checkbox"),
+            FieldSpec("site_ready", "Site Ready", kind="checkbox"),
+            FieldSpec("analytics_ready", "Analytics Ready", kind="checkbox"),
+            FieldSpec("legal_ready", "Legal Ready", kind="checkbox"),
+            FieldSpec("payment_ready", "Payment Ready", kind="checkbox"),
+            FieldSpec("fulfillment_ready", "Fulfilment Ready", kind="checkbox"),
+            FieldSpec("support_ready", "Support Ready", kind="checkbox"),
+            FieldSpec("status", "Status", kind="select", required=True, options=enum_options(LaunchReadinessStatus)),
+            FieldSpec("blocking_summary", "Blocking Summary", kind="textarea", rows=4),
+            FieldSpec("next_step", "Next Step", kind="textarea", rows=4),
+            FieldSpec("notes", "Notes", kind="textarea", rows=4),
+        ),
+        list_columns=(("status", "Status"), ("readiness_score_pct", "Readiness"), ("sync_status", "Sync"), ("updated_at", "Updated")),
+    ),
+    "storefront-briefs": ResourceConfig(
+        key="storefront-briefs",
+        title="Storefront Briefs",
+        model=StorefrontBrief,
+        create_schema=StorefrontBriefCreate,
+        update_schema=StorefrontBriefUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("market_decision_pack_id", "Market Decision Pack", kind="select", required=True, source="market-decision-packs"),
+            FieldSpec("chosen_market", "Chosen Market", kind="select", required=True, options=enum_options(Market)),
+            FieldSpec("storefront_name", "Storefront Name", required=True),
+            FieldSpec("domain_plan", "Domain Plan"),
+            FieldSpec("target_customer", "Target Customer", kind="textarea", required=True, rows=3),
+            FieldSpec("primary_problem", "Primary Problem", kind="textarea", required=True, rows=3),
+            FieldSpec("primary_offer", "Primary Offer", kind="textarea", required=True, rows=3),
+            FieldSpec("pricing_summary", "Pricing Summary", kind="textarea", required=True, rows=3),
+            FieldSpec("headline_direction", "Headline Direction", kind="textarea", required=True, rows=3),
+            FieldSpec("page_strategy", "Page Strategy", kind="textarea", required=True, rows=4),
+            FieldSpec("content_funnel", "Content Funnel", kind="textarea", required=True, rows=4),
+            FieldSpec("support_contact", "Support Contact"),
+            FieldSpec("status", "Status", kind="select", required=True, options=enum_options(StorefrontBriefStatus)),
+            FieldSpec("handoff_notes", "Handoff Notes", kind="textarea", rows=4),
+            FieldSpec("ready_for_build_at", "Ready For Build At", kind="datetime-local"),
+        ),
+        list_columns=(("storefront_name", "Storefront"), ("chosen_market", "Market"), ("status", "Status"), ("sync_status", "Sync")),
+    ),
+    "site-build-specs": ResourceConfig(
+        key="site-build-specs",
+        title="Site Build Specs",
+        model=SiteBuildSpec,
+        create_schema=SiteBuildSpecCreate,
+        update_schema=SiteBuildSpecUpdate,
+        fields=(
+            FieldSpec("product_opportunity_id", "Product Opportunity", kind="select", required=True, source="product-opportunities"),
+            FieldSpec("validation_sprint_id", "Validation Sprint", kind="select", source="validation-sprints"),
+            FieldSpec("storefront_brief_id", "Storefront Brief", kind="select", required=True, source="storefront-briefs"),
+            FieldSpec("launch_readiness_checklist_id", "Launch Readiness Checklist", kind="select", source="launch-readiness-checklists"),
+            FieldSpec("build_name", "Build Name", required=True),
+            FieldSpec("theme_direction", "Theme Direction", kind="textarea", required=True, rows=3),
+            FieldSpec("page_inventory", "Page Inventory", kind="textarea", required=True, rows=5),
+            FieldSpec("copy_inputs", "Copy Inputs", kind="textarea", required=True, rows=5),
+            FieldSpec("media_inputs", "Media Inputs", kind="textarea", required=True, rows=5),
+            FieldSpec("analytics_requirements", "Analytics Requirements", kind="textarea", required=True, rows=5),
+            FieldSpec("policy_requirements", "Policy Requirements", kind="textarea", required=True, rows=4),
+            FieldSpec("checkout_requirements", "Checkout Requirements", kind="textarea", required=True, rows=4),
+            FieldSpec("fulfillment_requirements", "Fulfilment Requirements", kind="textarea", required=True, rows=4),
+            FieldSpec("status", "Status", kind="select", required=True, options=enum_options(SiteBuildSpecStatus)),
+            FieldSpec("build_notes", "Build Notes", kind="textarea", rows=4),
+        ),
+        list_columns=(("build_name", "Build"), ("status", "Status"), ("sync_status", "Sync"), ("updated_at", "Updated")),
+    ),
 }
 
 
@@ -363,6 +491,18 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
             return [(str(item.id), item.sprint_name) for item in session.exec(select(ValidationSprint).order_by(ValidationSprint.created_at.desc())).all()]
         if source == "work-items":
             return [(str(item.id), item.title) for item in session.exec(select(WorkItem).order_by(WorkItem.created_at.desc())).all()]
+        if source == "market-decision-packs":
+            records = session.exec(select(MarketDecisionPack).order_by(MarketDecisionPack.created_at.desc())).all()
+            return [(str(item.id), f"Pack #{item.id} - {item.recommended_market.value.replace('_', ' ')}") for item in records]
+        if source == "launch-readiness-checklists":
+            records = session.exec(select(LaunchReadinessChecklist).order_by(LaunchReadinessChecklist.created_at.desc())).all()
+            return [(str(item.id), f"Checklist #{item.id} - {item.status.value.replace('_', ' ')}") for item in records]
+        if source == "storefront-briefs":
+            records = session.exec(select(StorefrontBrief).order_by(StorefrontBrief.created_at.desc())).all()
+            return [(str(item.id), item.storefront_name) for item in records]
+        if source == "site-build-specs":
+            records = session.exec(select(SiteBuildSpec).order_by(SiteBuildSpec.created_at.desc())).all()
+            return [(str(item.id), item.build_name) for item in records]
         return []
 
     def get_resource(resource_key: str) -> ResourceConfig:
@@ -393,7 +533,7 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
                 data[field.name] = get_options(session, field.source)
         return data
 
-    async def parse_payload(request: Request, resource: ResourceConfig, schema_cls):
+    async def parse_payload(request: Request, resource: ResourceConfig, schema_cls, *, clear_blank: bool) -> Any:
         form = await request.form()
         payload: dict[str, Any] = {}
         for field in resource.fields:
@@ -402,9 +542,10 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
                 continue
             value = form.get(field.name)
             if value in ("", None):
-                payload[field.name] = None
-            else:
-                payload[field.name] = value
+                if clear_blank:
+                    payload[field.name] = None
+                continue
+            payload[field.name] = value
         return schema_cls.model_validate(payload)
 
     def render_resource_page(
@@ -440,7 +581,58 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
                 "request": request,
                 "summary": summary,
                 "settings": settings,
-                "resource_links": RESOURCE_CONFIGS.values(),
+            },
+        )
+
+    @router.get("/pipeline", response_class=HTMLResponse)
+    def validation_pipeline(request: Request, session: Session = Depends(get_session)):
+        pipeline = build_validation_pipeline_snapshot(session)
+        return templates.TemplateResponse(
+            request,
+            "pipeline.html",
+            {
+                "request": request,
+                "pipeline": pipeline,
+                "settings": settings,
+            },
+        )
+
+    @router.get("/market-decision", response_class=HTMLResponse)
+    def market_decision(request: Request, session: Session = Depends(get_session)):
+        summary = build_market_decision_summary(session)
+        return templates.TemplateResponse(
+            request,
+            "market_decision.html",
+            {
+                "request": request,
+                "market_summary": summary,
+                "settings": settings,
+            },
+        )
+
+    @router.get("/sprint-command", response_class=HTMLResponse)
+    def sprint_command(request: Request, session: Session = Depends(get_session)):
+        snapshot = build_sprint_command_snapshot(session)
+        return templates.TemplateResponse(
+            request,
+            "sprint_command.html",
+            {
+                "request": request,
+                "snapshot": snapshot,
+                "settings": settings,
+            },
+        )
+
+    @router.get("/launch-readiness", response_class=HTMLResponse)
+    def launch_readiness(request: Request, session: Session = Depends(get_session)):
+        summary = build_launch_readiness_summary(session)
+        return templates.TemplateResponse(
+            request,
+            "launch_readiness.html",
+            {
+                "request": request,
+                "launch_summary": summary,
+                "settings": settings,
             },
         )
 
@@ -484,7 +676,7 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
     ):
         resource = get_resource(resource_key)
         try:
-            payload = await parse_payload(request, resource, resource.create_schema)
+            payload = await parse_payload(request, resource, resource.create_schema, clear_blank=False)
             record = resource.model.model_validate(payload)
             if resource.model is ValidationSprint:
                 record, _ = persist_validation_sprint(session, record, sync_service)
@@ -492,10 +684,7 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
                 record, _ = persist_and_maybe_sync(session, record, sync_service)
             else:
                 record = persist_record(session, record)
-            return RedirectResponse(
-                url=f"/records/{resource.key}/{record.id}",
-                status_code=status.HTTP_303_SEE_OTHER,
-            )
+            return RedirectResponse(url=f"/records/{resource.key}/{record.id}", status_code=status.HTTP_303_SEE_OTHER)
         except ValidationError as exc:
             return render_resource_page(request, session, resource, error=str(exc))
 
@@ -516,16 +705,13 @@ def build_web_router(templates: Jinja2Templates, settings: Settings) -> APIRoute
         resource = get_resource(resource_key)
         record = get_record_or_404(session, resource.model, record_id)
         try:
-            payload = await parse_payload(request, resource, resource.update_schema)
+            payload = await parse_payload(request, resource, resource.update_schema, clear_blank=True)
             apply_partial_update(record, payload)
             if resource.allow_sync:
                 persist_and_maybe_sync(session, record, sync_service)
             else:
                 persist_record(session, record)
-            return RedirectResponse(
-                url=f"/records/{resource.key}/{record.id}",
-                status_code=status.HTTP_303_SEE_OTHER,
-            )
+            return RedirectResponse(url=f"/records/{resource.key}/{record.id}", status_code=status.HTTP_303_SEE_OTHER)
         except ValidationError as exc:
             return render_resource_page(request, session, resource, record=record, error=str(exc))
 
@@ -634,4 +820,6 @@ def display_value(value):
         return value.value.replace("_", " ")
     if isinstance(value, bool):
         return "Yes" if value else "No"
+    if isinstance(value, float):
+        return f"{value:.1f}" if value % 1 else f"{value:.0f}"
     return value

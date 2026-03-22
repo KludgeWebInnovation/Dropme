@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}Market Decision | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Market Decision</p>
+    <h1>South Africa vs United States</h1>
+    <p class="lede">The first public site should only launch after the agent team produces one recommendation with clear tradeoffs.</p>
+  </div>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Current Recommendation</h3>
+      <span>{% if market_summary.current_pack %}{{ market_summary.current_pack.status.value.replace("_", " ") }}{% else %}not started{% endif %}</span>
+    </div>
+    {% if market_summary.current_pack %}
+    <p><strong>Recommended market:</strong> {{ market_summary.current_pack.recommended_market.value.replace("_", " ") }}</p>
+    <p><strong>Approved market:</strong> {{ market_summary.current_pack.approved_market.value.replace("_", " ") if market_summary.current_pack.approved_market else "Pending founder approval" }}</p>
+    <p><strong>Confidence:</strong> {{ "%.2f"|format(market_summary.current_pack.confidence_score) }}</p>
+    <p><strong>South Africa score:</strong> {{ "%.2f"|format(market_summary.current_pack.south_africa_weighted_score) }}</p>
+    <p><strong>United States score:</strong> {{ "%.2f"|format(market_summary.current_pack.united_states_weighted_score) }}</p>
+    <p>{{ market_summary.current_pack.recommendation_summary }}</p>
+    {% else %}
+    <p>No market decision pack exists for the active sprint.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Open Gates</h3>
+      <span>{{ market_summary.open_gates|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for gate in market_summary.open_gates %}
+      <li>
+        <strong><a href="/records/approval-gates/{{ gate.id }}">{{ gate.gate_name }}</a></strong>
+        <span>{{ gate.gate_status.value.replace("_", " ") }}</span>
+        <p>{{ gate.criteria_summary }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No open gates</strong>
+        <p>The market decision is not blocked by an approval gate right now.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>South Africa Evidence</h3>
+      <span>{% if market_summary.south_africa_study %}{{ market_summary.south_africa_study.status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if market_summary.south_africa_study %}
+    <p><strong>Demand:</strong> {{ market_summary.south_africa_study.demand_signal_summary }}</p>
+    <p><strong>Competition:</strong> {{ market_summary.south_africa_study.competition_summary }}</p>
+    <p><strong>Logistics:</strong> {{ market_summary.south_africa_study.logistics_summary }}</p>
+    <p><strong>Recommendation:</strong> {{ market_summary.south_africa_study.recommendation }}</p>
+    {% else %}
+    <p>No South Africa study is linked yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>United States Evidence</h3>
+      <span>{% if market_summary.united_states_study %}{{ market_summary.united_states_study.status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if market_summary.united_states_study %}
+    <p><strong>Demand:</strong> {{ market_summary.united_states_study.demand_signal_summary }}</p>
+    <p><strong>Competition:</strong> {{ market_summary.united_states_study.competition_summary }}</p>
+    <p><strong>Logistics:</strong> {{ market_summary.united_states_study.logistics_summary }}</p>
+    <p><strong>Recommendation:</strong> {{ market_summary.united_states_study.recommendation }}</p>
+    {% else %}
+    <p>No United States study is linked yet.</p>
+    {% endif %}
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Supplier Evidence</h3>
+      <span>{{ market_summary.supplier_options|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for item in market_summary.supplier_options %}
+      <li>
+        <strong><a href="/records/suppliers/{{ item.id }}">{{ item.name }}</a></strong>
+        <span>{{ item.status.value.replace("_", " ") }}</span>
+        <p>{{ item.country }} | Unit cost R{{ "%.0f"|format(item.unit_cost_zar or 0) }} | Lead time {{ item.lead_time_days or "-" }} days</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No supplier options</strong>
+        <p>Supplier and unit economics evidence still needs to be attached.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Supporting Agent Runs</h3>
+      <span>{{ market_summary.supporting_agent_runs|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for run in market_summary.supporting_agent_runs %}
+      <li>
+        <strong><a href="/records/agent-runs/{{ run.id }}">{{ run.artifact_type.value.replace("_", " ") }}</a></strong>
+        <span>{{ run.run_status.value.replace("_", " ") }}</span>
+        <p>{{ run.summary }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No supporting runs</strong>
+        <p>The market decision needs more structured agent outputs.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

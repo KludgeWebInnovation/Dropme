@@ -14,13 +14,21 @@ from app.models import (
     ExperimentStatus,
     FinanceSnapshot,
     GateStatus,
+    LaunchReadinessChecklist,
+    LaunchReadinessStatus,
     Market,
+    MarketDecisionPack,
+    MarketDecisionStatus,
     MarketStudy,
     MarketStudyStatus,
     OpportunityStatus,
     ProductOpportunity,
     RiskLevel,
+    SiteBuildSpec,
+    SiteBuildSpecStatus,
     SprintDecision,
+    StorefrontBrief,
+    StorefrontBriefStatus,
     Supplier,
     SupplierStatus,
     ValidationSprint,
@@ -371,6 +379,26 @@ def seed_reference_data(session: Session) -> None:
             "One active sprint at a time until the system proves repeatable economics.",
             "Weekly Control Tower Agent",
         ),
+        (
+            "Market Decision Review",
+            "Force the agent evidence into one launch-market recommendation before storefront work starts.",
+            "after_offer_and_supplier_review",
+            "FastAPI cockpit, GitHub markdown artifacts, ChatGPT Plus, Codex",
+            "founder",
+            "ops/workflows/market-decision-review.md",
+            "No public site work starts until the founder approves one market.",
+            "Weekly Control Tower Agent",
+        ),
+        (
+            "Storefront Handoff",
+            "Convert the approved product and market into a separate storefront brief and build specification.",
+            "after_market_approval",
+            "FastAPI cockpit, GitHub markdown artifacts, separate storefront repo",
+            "founder",
+            "ops/workflows/storefront-handoff.md",
+            "Treat the storefront as a separate build fed by the internal operating system.",
+            "Offer & Positioning Agent",
+        ),
     )
     for name, purpose, cadence, tool_stack, owner_role, definition_path, automation_hint, agent_name in workflow_specs:
         get_or_create(
@@ -422,6 +450,11 @@ def seed_reference_data(session: Session) -> None:
             "Run dual-market research sweep",
             "Score and shortlist the validation candidate",
             "Founder shortlist approval",
+            "Validate supplier and unit economics",
+            "Founder go or no-go on sourcing and launch prep",
+            "Draft offer and positioning brief",
+            "Draft faceless creative brief",
+            "Produce the market decision pack",
         ):
             item = work_items_by_title.get(title)
             if item and item.status != WorkItemStatus.DONE:
@@ -429,18 +462,120 @@ def seed_reference_data(session: Session) -> None:
                 item.blocked_reason = None
                 session.add(item)
 
-        blocked_item = work_items_by_title.get("Validate supplier and unit economics")
+        in_progress_item = work_items_by_title.get("Update launch readiness checklist")
+        if in_progress_item and in_progress_item.status != WorkItemStatus.IN_PROGRESS:
+            in_progress_item.status = WorkItemStatus.IN_PROGRESS
+            in_progress_item.next_step = "Confirm the remaining site, analytics, payment, and support blockers before build handoff."
+            session.add(in_progress_item)
+
+        in_progress_item = work_items_by_title.get("Prepare the storefront brief")
+        if in_progress_item and in_progress_item.status != WorkItemStatus.IN_PROGRESS:
+            in_progress_item.status = WorkItemStatus.IN_PROGRESS
+            in_progress_item.next_step = "Keep the brief in draft until the founder approves one launch market."
+            session.add(in_progress_item)
+
+        blocked_item = work_items_by_title.get("Publish the site build spec")
         if blocked_item and blocked_item.status != WorkItemStatus.BLOCKED:
             blocked_item.status = WorkItemStatus.BLOCKED
-            blocked_item.blocked_reason = "Awaiting supplier sample confirmation and packaging photos before releasing more spend."
+            blocked_item.blocked_reason = "Waiting for founder market approval plus payment and analytics setup before the separate storefront build is locked."
             session.add(blocked_item)
 
         active_item = work_items_by_title.get("Publish the validation sprint plan")
-        if active_item and active_item.status != WorkItemStatus.IN_PROGRESS:
-            active_item.status = WorkItemStatus.IN_PROGRESS
-            active_item.next_step = "Finalize the launch sequence and the kill, iterate, continue thresholds."
+        if active_item and active_item.status != WorkItemStatus.DONE:
+            active_item.status = WorkItemStatus.DONE
+            active_item.next_step = "Launch sequence is defined; wait for market approval and storefront prep."
             session.add(active_item)
         session.commit()
+
+    market_pack, _ = get_or_create(
+        session,
+        MarketDecisionPack,
+        product_opportunity_id=primary_opportunity.id,
+        validation_sprint_id=sprint.id,
+        defaults={
+            "recommended_market": Market.SOUTH_AFRICA,
+            "status": MarketDecisionStatus.RECOMMENDED,
+            "confidence_score": 0.78,
+            "south_africa_weighted_score": 8.4,
+            "united_states_weighted_score": 7.1,
+            "demand_quality_notes": "South Africa shows enough focused demand to validate quickly without the same competition density as the US.",
+            "competition_intensity_notes": "US competition sets a higher creative and service bar; South Africa leaves more room for a utility-first niche angle.",
+            "delivery_complexity_notes": "Local South Africa fulfilment is easier to reason about for the first product system than broader US delivery and returns handling.",
+            "payment_provider_notes": "South Africa introduces simpler payment and compliance choices for a first launch, while the US stack is broader but operationally heavier.",
+            "support_burden_notes": "South Africa should create a narrower support surface while the founder is still solo.",
+            "margin_resilience_notes": "The product can hold margin in both markets, but South Africa gives more room for organic-first testing before paid pressure rises.",
+            "recommendation_summary": "Launch the first real site in South Africa, keep the US as a benchmark market, and revisit after the first 14-day live sprint.",
+            "founder_notes": "Pending founder approval after final review of payment setup and local delivery promise.",
+        },
+    )
+
+    readiness, _ = get_or_create(
+        session,
+        LaunchReadinessChecklist,
+        product_opportunity_id=primary_opportunity.id,
+        validation_sprint_id=sprint.id,
+        defaults={
+            "market_decision_pack_id": market_pack.id,
+            "supplier_ready": True,
+            "offer_ready": True,
+            "creative_ready": True,
+            "site_ready": False,
+            "analytics_ready": False,
+            "legal_ready": False,
+            "payment_ready": False,
+            "fulfillment_ready": True,
+            "support_ready": False,
+            "status": LaunchReadinessStatus.IN_PROGRESS,
+            "blocking_summary": "The operating system is ready for a single-market decision, but the first storefront still needs payment, analytics, policy, and support setup.",
+            "next_step": "Approve the launch market and finish the storefront readiness blockers before calling the business launch-ready.",
+            "notes": "Treat the internal cockpit as ready; the separate storefront is still a handoff target.",
+        },
+    )
+
+    storefront_brief, _ = get_or_create(
+        session,
+        StorefrontBrief,
+        product_opportunity_id=primary_opportunity.id,
+        validation_sprint_id=sprint.id,
+        market_decision_pack_id=market_pack.id,
+        defaults={
+            "chosen_market": Market.SOUTH_AFRICA,
+            "storefront_name": "FurReset",
+            "domain_plan": "Use a simple .co.za domain once founder approval is given.",
+            "target_customer": "Pet owners in South Africa who need a fast, low-mess way to reset couches, bedding, and car seats.",
+            "primary_problem": "Pet hair builds up quickly on fabric surfaces and most fixes feel messy or disposable.",
+            "primary_offer": "A reusable pet-hair remover positioned as the quickest clean-home reset for households with pets.",
+            "pricing_summary": "Anchor on one hero product, one bundle option, and a clear value story versus disposable rollers.",
+            "headline_direction": "Show a visible before-and-after result in seconds with a quiet utility-first tone.",
+            "page_strategy": "One hero landing page, strong product detail, policy pages, and one clean checkout path.",
+            "content_funnel": "Faceless problem-solution clips feed the landing page; retarget later only if organic signal justifies it.",
+            "support_contact": "support@furreset.example",
+            "status": StorefrontBriefStatus.DRAFT,
+            "handoff_notes": "Keep this as the single handoff source for the separate storefront repo once the market is approved.",
+        },
+    )
+
+    get_or_create(
+        session,
+        SiteBuildSpec,
+        product_opportunity_id=primary_opportunity.id,
+        validation_sprint_id=sprint.id,
+        storefront_brief_id=storefront_brief.id,
+        defaults={
+            "launch_readiness_checklist_id": readiness.id,
+            "build_name": "FurReset South Africa MVP",
+            "theme_direction": "Utility-first, warm neutrals, strong before-and-after proof, and simple conversion flow.",
+            "page_inventory": "- Landing page\n- Product detail page\n- FAQ\n- Shipping and returns\n- Contact/support\n- Policy pages\n- Order confirmation",
+            "copy_inputs": "- One pain point\n- One proof mechanism\n- Clear bundle pricing\n- South Africa shipping promise\n- Objection handling for pet hair and reusability",
+            "media_inputs": "- Before/after clips\n- Close-up product demo\n- Lifestyle stills on couch and bedding\n- 2-3 faceless creative variants",
+            "analytics_requirements": "- Page view\n- View content\n- Add to cart\n- Begin checkout\n- Purchase\n- Source tagging for organic vs micro paid tests",
+            "policy_requirements": "- Shipping policy\n- Returns policy\n- Privacy policy\n- Terms and conditions\n- Contact/support expectations",
+            "checkout_requirements": "- Single product checkout path\n- Market-specific payment provider\n- Mobile-first friction review\n- Abandoned checkout signal capture",
+            "fulfillment_requirements": "- Delivery promise for South Africa\n- Supplier handoff steps\n- Tracking communication\n- Refund and damaged-order escalation rules",
+            "status": SiteBuildSpecStatus.DRAFT,
+            "build_notes": "Draft spec only. Do not move to build until the founder approves South Africa as the launch market.",
+        },
+    )
 
     agent_run_specs = (
         (
@@ -464,12 +599,62 @@ def seed_reference_data(session: Session) -> None:
             "Score and shortlist the validation candidate",
         ),
         (
+            "Supplier & Unit Economics Agent",
+            ArtifactType.SUPPLIER_ECONOMICS_SHEET,
+            "Supplier sampling and landed-cost review support a controlled South Africa launch path first.",
+            "Keep the supplier path, maintain the margin floor, and avoid broader market complexity until the first live sprint proves out.",
+            "## Economics Sheet\n\n- Unit cost remains viable for the target price.\n- Lightweight product keeps fulfilment practical.\n- South Africa launch lowers support and return complexity for the first live system.\n",
+            "Used supplier review notes, local fulfilment assumptions, and margin checks before paid media.",
+            AgentRunStatus.ACCEPTED,
+            "Validate supplier and unit economics",
+        ),
+        (
+            "Offer & Positioning Agent",
+            ArtifactType.OFFER_BRIEF,
+            "The offer should focus on a clean-home reset angle with visible proof in the first seconds of the page and content.",
+            "Use one hero offer, one bundle, and demonstration-led copy before adding complexity.",
+            "## Offer Brief\n\n- Primary angle: quick fabric reset for pet homes.\n- Value frame: reusable, low-mess alternative to disposable rollers.\n- Page direction: proof first, then objections, then checkout.\n",
+            "Built from the product problem statement plus the supplier and market evidence.",
+            AgentRunStatus.ACCEPTED,
+            "Draft offer and positioning brief",
+        ),
+        (
+            "Weekly Control Tower Agent",
+            ArtifactType.MARKET_DECISION_PACK,
+            "South Africa is the recommended first market because it lowers complexity while preserving enough demand to validate the product system.",
+            "Approve South Africa for the first storefront and keep the United States as the benchmark market for future comparison.",
+            "## Market Decision Pack\n\n- South Africa wins on lower competition pressure and easier first-operator logistics.\n- United States remains the benchmark, but not the first launch market.\n- Confidence is good enough for founder review, not blind auto-approval.\n",
+            "Combined market studies, supplier economics, and founder time constraints.",
+            AgentRunStatus.READY_FOR_REVIEW,
+            "Produce the market decision pack",
+        ),
+        (
+            "Weekly Control Tower Agent",
+            ArtifactType.LAUNCH_READINESS_CHECKLIST,
+            "The internal system is ready for a market approval decision, but the public launch stack is still missing payment, analytics, policy, and support setup.",
+            "Do not call the business launch-ready until the separate storefront handoff is complete and the remaining readiness blockers are cleared.",
+            "## Launch Readiness\n\n- Supplier, offer, and creative are ready.\n- Site, analytics, legal, payment, and support are not done yet.\n- The next step is founder market approval and storefront handoff.\n",
+            "Rolled up from work items, gates, and the active validation sprint.",
+            AgentRunStatus.READY_FOR_REVIEW,
+            "Update launch readiness checklist",
+        ),
+        (
+            "Offer & Positioning Agent",
+            ArtifactType.STOREFRONT_BRIEF,
+            "The separate storefront should launch as a single-product South Africa site with one utility-first offer angle.",
+            "Use the storefront brief as the only handoff source for the public-site build.",
+            "## Storefront Brief\n\n- Market: South Africa\n- Product: reusable pet hair remover roller\n- Structure: one hero landing page plus policy and support pages\n- Funnel: organic-first faceless content into one checkout path\n",
+            "Derived from the offer brief, market recommendation, and launch-readiness blockers.",
+            AgentRunStatus.DRAFT,
+            "Prepare the storefront brief",
+        ),
+        (
             "Weekly Control Tower Agent",
             ArtifactType.WEEKLY_REVIEW,
-            "The sprint should stay in ready-for-approval mode until supplier proof is unblocked.",
-            "Do not release new spend until the blocked supplier and economics work item is resolved.",
-            "## Weekly Route\n\n- Budget remains inside the cap.\n- One blocked supplier/economics item is holding back the launch plan.\n- The next founder decision is whether to continue pursuing this supplier path or switch to the backup product.\n",
-            "Pulled from the dashboard, approval gates, and work-item queue.",
+            "The sprint should stay in ready-for-approval mode until the founder approves one launch market and the storefront blockers are cleared.",
+            "Approve one market next, then clear the storefront blockers before calling the business ready for launch.",
+            "## Weekly Route\n\n- Budget remains inside the cap.\n- The market decision pack recommends South Africa.\n- The biggest blockers now are founder market approval plus payment, analytics, legal, and support setup for the separate storefront.\n",
+            "Pulled from the cockpit views, approval gates, and the launch readiness checklist.",
             AgentRunStatus.READY_FOR_REVIEW,
             "Route the weekly review decision",
         ),

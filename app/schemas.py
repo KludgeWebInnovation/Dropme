@@ -14,13 +14,21 @@ from app.models import (
     ExperimentStatus,
     FinanceSnapshotBase,
     GateStatus,
+    LaunchReadinessChecklistBase,
+    LaunchReadinessStatus,
     Market,
+    MarketDecisionPackBase,
+    MarketDecisionStatus,
     MarketStudyBase,
     MarketStudyStatus,
     OpportunityStatus,
     ProductOpportunityBase,
     RiskLevel,
+    SiteBuildSpecBase,
+    SiteBuildSpecStatus,
     SprintDecision,
+    StorefrontBriefBase,
+    StorefrontBriefStatus,
     SupplierBase,
     SupplierStatus,
     SyncStatus,
@@ -338,6 +346,132 @@ class AgentRunRead(AgentRunBase, FileSyncMetadataRead):
     model_config = {"from_attributes": True}
 
 
+class MarketDecisionPackCreate(MarketDecisionPackBase):
+    pass
+
+
+class MarketDecisionPackUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    recommended_market: Market | None = None
+    approved_market: Market | None = None
+    status: MarketDecisionStatus | None = None
+    confidence_score: float | None = None
+    south_africa_weighted_score: float | None = None
+    united_states_weighted_score: float | None = None
+    demand_quality_notes: str | None = None
+    competition_intensity_notes: str | None = None
+    delivery_complexity_notes: str | None = None
+    payment_provider_notes: str | None = None
+    support_burden_notes: str | None = None
+    margin_resilience_notes: str | None = None
+    recommendation_summary: str | None = None
+    founder_notes: str | None = None
+    approved_at: datetime | None = None
+
+
+class MarketDecisionPackRead(MarketDecisionPackBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class LaunchReadinessChecklistCreate(LaunchReadinessChecklistBase):
+    pass
+
+
+class LaunchReadinessChecklistUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    market_decision_pack_id: int | None = None
+    supplier_ready: bool | None = None
+    offer_ready: bool | None = None
+    creative_ready: bool | None = None
+    site_ready: bool | None = None
+    analytics_ready: bool | None = None
+    legal_ready: bool | None = None
+    payment_ready: bool | None = None
+    fulfillment_ready: bool | None = None
+    support_ready: bool | None = None
+    readiness_score_pct: float | None = None
+    status: LaunchReadinessStatus | None = None
+    blocking_summary: str | None = None
+    next_step: str | None = None
+    notes: str | None = None
+
+
+class LaunchReadinessChecklistRead(LaunchReadinessChecklistBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class StorefrontBriefCreate(StorefrontBriefBase):
+    pass
+
+
+class StorefrontBriefUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    market_decision_pack_id: int | None = None
+    chosen_market: Market | None = None
+    storefront_name: str | None = None
+    domain_plan: str | None = None
+    target_customer: str | None = None
+    primary_problem: str | None = None
+    primary_offer: str | None = None
+    pricing_summary: str | None = None
+    headline_direction: str | None = None
+    page_strategy: str | None = None
+    content_funnel: str | None = None
+    support_contact: str | None = None
+    status: StorefrontBriefStatus | None = None
+    handoff_notes: str | None = None
+    ready_for_build_at: datetime | None = None
+
+
+class StorefrontBriefRead(StorefrontBriefBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SiteBuildSpecCreate(SiteBuildSpecBase):
+    pass
+
+
+class SiteBuildSpecUpdate(SQLModel):
+    product_opportunity_id: int | None = None
+    validation_sprint_id: int | None = None
+    storefront_brief_id: int | None = None
+    launch_readiness_checklist_id: int | None = None
+    build_name: str | None = None
+    theme_direction: str | None = None
+    page_inventory: str | None = None
+    copy_inputs: str | None = None
+    media_inputs: str | None = None
+    analytics_requirements: str | None = None
+    policy_requirements: str | None = None
+    checkout_requirements: str | None = None
+    fulfillment_requirements: str | None = None
+    status: SiteBuildSpecStatus | None = None
+    build_notes: str | None = None
+
+
+class SiteBuildSpecRead(SiteBuildSpecBase, FileSyncMetadataRead):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class OpportunityTransition(SQLModel):
     status: OpportunityStatus
 
@@ -385,11 +519,69 @@ class GitHubSyncResultRead(SQLModel):
     last_synced_at: datetime | None = None
 
 
+class ValidationPipelineCardRead(SQLModel):
+    id: int
+    name: str
+    status: OpportunityStatus
+    score: float
+    target_market: Market
+    active_sprint_count: int = 0
+    blocked_work_item_count: int = 0
+
+
+class PipelineStageRead(SQLModel):
+    key: str
+    label: str
+    items: list[ValidationPipelineCardRead]
+
+
+class ValidationPipelineSnapshot(SQLModel):
+    as_of: datetime
+    stages: list[PipelineStageRead]
+    active_sprint: ValidationSprintRead | None = None
+    blocked_work_items: list[WorkItemRead]
+
+
+class MarketDecisionSummary(SQLModel):
+    as_of: datetime
+    current_pack: MarketDecisionPackRead | None = None
+    south_africa_study: MarketStudyRead | None = None
+    united_states_study: MarketStudyRead | None = None
+    supplier_options: list[SupplierRead]
+    supporting_agent_runs: list[AgentRunRead]
+    open_gates: list[ApprovalGateRead]
+
+
+class SprintCommandSnapshot(SQLModel):
+    as_of: datetime
+    active_sprint: ValidationSprintRead | None = None
+    linked_product: ProductOpportunityRead | None = None
+    work_items: list[WorkItemRead]
+    agent_runs: list[AgentRunRead]
+    approval_gates: list[ApprovalGateRead]
+    market_decision_pack: MarketDecisionPackRead | None = None
+    launch_readiness_checklist: LaunchReadinessChecklistRead | None = None
+    storefront_brief: StorefrontBriefRead | None = None
+    next_founder_decision: NextActionRead | None = None
+
+
+class LaunchReadinessSummary(SQLModel):
+    as_of: datetime
+    checklist: LaunchReadinessChecklistRead | None = None
+    market_decision_pack: MarketDecisionPackRead | None = None
+    storefront_brief: StorefrontBriefRead | None = None
+    site_build_spec: SiteBuildSpecRead | None = None
+    missing_items: list[str]
+    ready_for_site_build: bool
+    ready_for_launch: bool
+
+
 class ControlTowerSnapshot(SQLModel):
     as_of: datetime
     monthly_budget_cap_zar: float
     monthly_spend_used_zar: float
     monthly_budget_remaining_zar: float
+    cash_runway_months: float | None = None
     active_experiment_count: int
     active_validation_sprint_count: int
     live_product_count: int
@@ -407,4 +599,15 @@ class ControlTowerSnapshot(SQLModel):
     sync_failures: list[SyncFailureRead]
     next_action_queue: list[NextActionRead]
     last_decision: DecisionRead | None = None
+    current_validation_sprint: ValidationSprintRead | None = None
+    market_decision_pack: MarketDecisionPackRead | None = None
+    launch_readiness_checklist: LaunchReadinessChecklistRead | None = None
+    storefront_brief: StorefrontBriefRead | None = None
+    site_build_spec: SiteBuildSpecRead | None = None
+    launch_readiness_score_pct: float | None = None
+    market_decision_status: MarketDecisionStatus | None = None
+    recommended_market: Market | None = None
+    approved_market: Market | None = None
+    top_blocker: NextActionRead | None = None
+    next_founder_decision: NextActionRead | None = None
     budget_warning: str | None = None

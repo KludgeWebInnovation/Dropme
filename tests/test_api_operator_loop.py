@@ -139,7 +139,114 @@ def test_validation_sprint_creation_generates_work_items_and_syncs(session):
 
         work_items_response = client.get("/api/v1/work-items")
         sprint_items = [item for item in work_items_response.json() if item["validation_sprint_id"] == created["id"]]
-        assert len(sprint_items) == 9
+        assert len(sprint_items) == 14
+        titles = {item["title"] for item in sprint_items}
+        assert "Produce the market decision pack" in titles
+        assert "Prepare the storefront brief" in titles
+        assert fake_client.file_calls
+
+
+def test_market_decision_launch_readiness_and_storefront_records_support_detail_patch_and_sync(session):
+    client, fake_client = build_client_with_fake_sync(session)
+    with client:
+        pack_response = client.post(
+            "/api/v1/market-decision-packs",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "recommended_market": "south_africa",
+                "status": "recommended",
+                "confidence_score": 0.81,
+                "south_africa_weighted_score": 8.8,
+                "united_states_weighted_score": 7.3,
+                "demand_quality_notes": "Demand is strong enough for a local first launch.",
+                "competition_intensity_notes": "South Africa keeps the bar manageable for a solo founder.",
+                "delivery_complexity_notes": "Local fulfilment is simpler than the first US launch.",
+                "payment_provider_notes": "Payment setup is more straightforward locally.",
+                "support_burden_notes": "Support load should stay narrow for the first site.",
+                "margin_resilience_notes": "Margin survives an organic-first launch.",
+                "recommendation_summary": "Launch South Africa first.",
+            },
+        )
+        assert pack_response.status_code == 201
+        pack_id = pack_response.json()["id"]
+
+        patch_pack = client.patch(
+            f"/api/v1/market-decision-packs/{pack_id}",
+            json={"status": "founder_approved"},
+        )
+        assert patch_pack.status_code == 200
+        assert patch_pack.json()["approved_market"] == "south_africa"
+
+        checklist_response = client.post(
+            "/api/v1/launch-readiness-checklists",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "market_decision_pack_id": pack_id,
+                "supplier_ready": True,
+                "offer_ready": True,
+                "creative_ready": True,
+                "site_ready": False,
+                "analytics_ready": False,
+                "legal_ready": False,
+                "payment_ready": False,
+                "fulfillment_ready": True,
+                "support_ready": False,
+                "status": "in_progress",
+                "blocking_summary": "Site stack is still incomplete.",
+                "next_step": "Finish the storefront blockers.",
+            },
+        )
+        assert checklist_response.status_code == 201
+        checklist_id = checklist_response.json()["id"]
+        assert checklist_response.json()["readiness_score_pct"] > 0
+
+        brief_response = client.post(
+            "/api/v1/storefront-briefs",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "market_decision_pack_id": pack_id,
+                "chosen_market": "south_africa",
+                "storefront_name": "FurReset",
+                "target_customer": "Pet owners in South Africa",
+                "primary_problem": "Pet hair is difficult to remove from fabric surfaces.",
+                "primary_offer": "Reusable roller with clear proof.",
+                "pricing_summary": "One hero product and one bundle.",
+                "headline_direction": "Show visible results quickly.",
+                "page_strategy": "Single-product landing page plus policy pages.",
+                "content_funnel": "Faceless clips into one checkout path.",
+                "status": "draft",
+            },
+        )
+        assert brief_response.status_code == 201
+        brief_id = brief_response.json()["id"]
+
+        spec_response = client.post(
+            "/api/v1/site-build-specs",
+            json={
+                "product_opportunity_id": 1,
+                "validation_sprint_id": 1,
+                "storefront_brief_id": brief_id,
+                "launch_readiness_checklist_id": checklist_id,
+                "build_name": "FurReset MVP",
+                "theme_direction": "Utility-first and clean.",
+                "page_inventory": "Landing page, product page, FAQ, policies.",
+                "copy_inputs": "Problem, proof, offer, objections.",
+                "media_inputs": "Before-and-after clips and demo stills.",
+                "analytics_requirements": "Track page view to purchase.",
+                "policy_requirements": "Shipping, returns, privacy, terms.",
+                "checkout_requirements": "Simple mobile checkout.",
+                "fulfillment_requirements": "Local delivery promise.",
+                "status": "draft",
+            },
+        )
+        assert spec_response.status_code == 201
+
+        sync_response = client.post(f"/api/v1/site-build-specs/{spec_response.json()['id']}/sync")
+        assert sync_response.status_code == 200
+        assert sync_response.json()["sync_status"] == "synced"
         assert fake_client.file_calls
 
 

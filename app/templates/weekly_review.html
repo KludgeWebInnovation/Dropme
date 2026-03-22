@@ -43,6 +43,16 @@
     <h2>{{ summary.sync_failures|length }}</h2>
     <span>Resolve before weekly close</span>
   </article>
+  <article class="metric-card">
+    <p>Market Decision</p>
+    <h2>{{ summary.recommended_market.value.replace("_", " ") if summary.recommended_market else "Pending" }}</h2>
+    <span>{{ summary.market_decision_status.value.replace("_", " ") if summary.market_decision_status else "not started" }}</span>
+  </article>
+  <article class="metric-card">
+    <p>Launch Readiness</p>
+    <h2>{% if summary.launch_readiness_score_pct is not none %}{{ "%.1f"|format(summary.launch_readiness_score_pct) }}%{% else %}0%{% endif %}</h2>
+    <span>{% if summary.storefront_brief %}{{ summary.storefront_brief.status.value.replace("_", " ") }}{% else %}storefront not ready{% endif %}</span>
+  </article>
 </section>
 
 <section class="panel">
@@ -53,6 +63,32 @@
   <form method="post" action="/weekly-review/sync">
     <button type="submit" class="button-primary">Sync Weekly Review To GitHub</button>
   </form>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Market Decision Pack</h3>
+    </div>
+    {% if summary.market_decision_pack %}
+    <p><strong><a href="/records/market-decision-packs/{{ summary.market_decision_pack.id }}">{{ summary.market_decision_pack.recommended_market.value.replace("_", " ") }}</a></strong></p>
+    <p>{{ summary.market_decision_pack.recommendation_summary }}</p>
+    {% else %}
+    <p>No market decision pack has been prepared yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Launch Readiness</h3>
+    </div>
+    {% if summary.launch_readiness_checklist %}
+    <p><strong>Status:</strong> {{ summary.launch_readiness_checklist.status.value.replace("_", " ") }}</p>
+    <p>{{ summary.launch_readiness_checklist.blocking_summary or "No blocking summary yet." }}</p>
+    {% else %}
+    <p>No launch readiness checklist exists yet.</p>
+    {% endif %}
+  </article>
 </section>
 
 <section class="panel-grid">

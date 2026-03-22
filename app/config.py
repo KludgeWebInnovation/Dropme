@@ -17,6 +17,7 @@ class Settings(BaseModel):
     github_repo: str | None = None
     github_token: str | None = None
     github_branch: str = "main"
+    private_app_url: str | None = None
 
     @property
     def github_sync_configured(self) -> bool:
@@ -38,4 +39,5 @@ def get_settings() -> Settings:
         github_repo=os.getenv("GITHUB_REPO"),
         github_token=os.getenv("GITHUB_TOKEN"),
         github_branch=os.getenv("GITHUB_BRANCH", "main"),
+        private_app_url=os.getenv("PRIVATE_APP_URL"),
     )

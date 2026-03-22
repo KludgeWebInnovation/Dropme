@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Launch Readiness | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Launch Readiness</p>
+    <h1>Site Build And Launch Checklist</h1>
+    <p class="lede">This is the final internal checkpoint before the separate storefront should be built or launched.</p>
+  </div>
+</section>
+
+<section class="card-grid">
+  <article class="metric-card">
+    <p>Ready For Site Build</p>
+    <h2>{{ "Yes" if launch_summary.ready_for_site_build else "No" }}</h2>
+    <span>Requires market approval, offer, creative, supplier, and storefront brief</span>
+  </article>
+  <article class="metric-card">
+    <p>Ready For Launch</p>
+    <h2>{{ "Yes" if launch_summary.ready_for_launch else "No" }}</h2>
+    <span>Requires full site, analytics, legal, payment, fulfilment, and support</span>
+  </article>
+  <article class="metric-card">
+    <p>Missing Items</p>
+    <h2>{{ launch_summary.missing_items|length }}</h2>
+    <span>Clear these before calling the business launch-ready</span>
+  </article>
+  <article class="metric-card">
+    <p>Readiness Score</p>
+    <h2>{% if launch_summary.checklist %}{{ "%.1f"|format(launch_summary.checklist.readiness_score_pct) }}%{% else %}0%{% endif %}</h2>
+    <span>{% if launch_summary.checklist %}{{ launch_summary.checklist.status.value.replace("_", " ") }}{% else %}no checklist{% endif %}</span>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Missing Items</h3>
+      <span>{{ launch_summary.missing_items|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for item in launch_summary.missing_items %}
+      <li>
+        <strong>{{ item|replace("_", " ")|title }}</strong>
+      </li>
+      {% else %}
+      <li>
+        <strong>No missing items</strong>
+        <p>The product appears ready for launch.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Checklist State</h3>
+      <span>{% if launch_summary.checklist %}{{ launch_summary.checklist.status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if launch_summary.checklist %}
+    <ul class="flag-list">
+      <li>Supplier: {{ "ready" if launch_summary.checklist.supplier_ready else "blocked" }}</li>
+      <li>Offer: {{ "ready" if launch_summary.checklist.offer_ready else "blocked" }}</li>
+      <li>Creative: {{ "ready" if launch_summary.checklist.creative_ready else "blocked" }}</li>
+      <li>Site: {{ "ready" if launch_summary.checklist.site_ready else "blocked" }}</li>
+      <li>Analytics: {{ "ready" if launch_summary.checklist.analytics_ready else "blocked" }}</li>
+      <li>Legal: {{ "ready" if launch_summary.checklist.legal_ready else "blocked" }}</li>
+      <li>Payment: {{ "ready" if launch_summary.checklist.payment_ready else "blocked" }}</li>
+      <li>Fulfilment: {{ "ready" if launch_summary.checklist.fulfillment_ready else "blocked" }}</li>
+      <li>Support: {{ "ready" if launch_summary.checklist.support_ready else "blocked" }}</li>
+    </ul>
+    <p>{{ launch_summary.checklist.blocking_summary or "No blocking summary yet." }}</p>
+    {% else %}
+    <p>No launch readiness checklist exists yet.</p>
+    {% endif %}
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Market Approval</h3>
+      <span>{% if launch_summary.market_decision_pack %}{{ launch_summary.market_decision_pack.status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if launch_summary.market_decision_pack %}
+    <p><strong>Recommended:</strong> {{ launch_summary.market_decision_pack.recommended_market.value.replace("_", " ") }}</p>
+    <p><strong>Approved:</strong> {{ launch_summary.market_decision_pack.approved_market.value.replace("_", " ") if launch_summary.market_decision_pack.approved_market else "Pending founder approval" }}</p>
+    {% else %}
+    <p>No market decision pack exists yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Storefront Handoff</h3>
+      <span>{% if launch_summary.storefront_brief %}{{ launch_summary.storefront_brief.status.value.replace("_", " ") }}{% else %}missing{% endif %}</span>
+    </div>
+    {% if launch_summary.storefront_brief %}
+    <p><strong><a href="/records/storefront-briefs/{{ launch_summary.storefront_brief.id }}">{{ launch_summary.storefront_brief.storefront_name }}</a></strong></p>
+    <p>{{ launch_summary.storefront_brief.primary_offer }}</p>
+    {% else %}
+    <p>The storefront brief has not been prepared yet.</p>
+    {% endif %}
+    {% if launch_summary.site_build_spec %}
+    <p><strong>Site build spec:</strong> <a href="/records/site-build-specs/{{ launch_summary.site_build_spec.id }}">{{ launch_summary.site_build_spec.build_name }}</a></p>
+    {% else %}
+    <p>No site build spec is attached yet.</p>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}

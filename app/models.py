@@ -113,6 +113,10 @@ class ArtifactType(str, Enum):
     SUPPLIER_ECONOMICS_SHEET = "supplier_economics_sheet"
     OFFER_BRIEF = "offer_brief"
     CREATIVE_BRIEF = "creative_brief"
+    MARKET_DECISION_PACK = "market_decision_pack"
+    LAUNCH_READINESS_CHECKLIST = "launch_readiness_checklist"
+    STOREFRONT_BRIEF = "storefront_brief"
+    SITE_BUILD_SPEC = "site_build_spec"
     VALIDATION_SPRINT_PLAN = "validation_sprint_plan"
     WEEKLY_REVIEW = "weekly_review"
     DECISION_LOG = "decision_log"
@@ -123,6 +127,35 @@ class AgentRunStatus(str, Enum):
     READY_FOR_REVIEW = "ready_for_review"
     ACCEPTED = "accepted"
     SUPERSEDED = "superseded"
+
+
+class MarketDecisionStatus(str, Enum):
+    DRAFT = "draft"
+    RECOMMENDED = "recommended"
+    FOUNDER_APPROVED = "founder_approved"
+    SUPERSEDED = "superseded"
+
+
+class LaunchReadinessStatus(str, Enum):
+    BLOCKED = "blocked"
+    IN_PROGRESS = "in_progress"
+    READY_FOR_SITE_BUILD = "ready_for_site_build"
+    READY_FOR_LAUNCH = "ready_for_launch"
+    LIVE = "live"
+
+
+class StorefrontBriefStatus(str, Enum):
+    DRAFT = "draft"
+    READY_FOR_BUILD = "ready_for_build"
+    HANDED_OFF = "handed_off"
+    LIVE = "live"
+
+
+class SiteBuildSpecStatus(str, Enum):
+    DRAFT = "draft"
+    READY_FOR_BUILD = "ready_for_build"
+    IN_BUILD = "in_build"
+    PUBLISHED = "published"
 
 
 class SyncStatus(str, Enum):
@@ -178,6 +211,10 @@ class ProductOpportunity(ProductOpportunityBase, GitHubIssueSyncFields, table=Tr
     validation_sprints: list["ValidationSprint"] = Relationship(back_populates="product_opportunity")
     work_items: list["WorkItem"] = Relationship(back_populates="product_opportunity")
     agent_runs: list["AgentRun"] = Relationship(back_populates="product_opportunity")
+    market_decision_packs: list["MarketDecisionPack"] = Relationship(back_populates="product_opportunity")
+    launch_readiness_checklists: list["LaunchReadinessChecklist"] = Relationship(back_populates="product_opportunity")
+    storefront_briefs: list["StorefrontBrief"] = Relationship(back_populates="product_opportunity")
+    site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="product_opportunity")
 
 
 class MarketStudyBase(SQLModel):
@@ -398,6 +435,10 @@ class ValidationSprint(ValidationSprintBase, GitHubFileSyncFields, table=True):
     experiment: Experiment | None = Relationship(back_populates="validation_sprints")
     work_items: list["WorkItem"] = Relationship(back_populates="validation_sprint")
     agent_runs: list["AgentRun"] = Relationship(back_populates="validation_sprint")
+    market_decision_packs: list["MarketDecisionPack"] = Relationship(back_populates="validation_sprint")
+    launch_readiness_checklists: list["LaunchReadinessChecklist"] = Relationship(back_populates="validation_sprint")
+    storefront_briefs: list["StorefrontBrief"] = Relationship(back_populates="validation_sprint")
+    site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="validation_sprint")
 
 
 class WorkItemBase(SQLModel):
@@ -455,3 +496,133 @@ class AgentRun(AgentRunBase, GitHubFileSyncFields, table=True):
     product_opportunity: ProductOpportunity | None = Relationship(back_populates="agent_runs")
     validation_sprint: ValidationSprint | None = Relationship(back_populates="agent_runs")
     work_item: WorkItem | None = Relationship(back_populates="agent_runs")
+
+
+class MarketDecisionPackBase(SQLModel):
+    product_opportunity_id: int = Field(foreign_key="product_opportunities.id")
+    validation_sprint_id: int | None = Field(default=None, foreign_key="validation_sprints.id")
+    recommended_market: Market
+    approved_market: Market | None = Field(default=None)
+    status: MarketDecisionStatus = Field(default=MarketDecisionStatus.DRAFT)
+    confidence_score: float = Field(default=0.0)
+    south_africa_weighted_score: float = Field(default=0.0)
+    united_states_weighted_score: float = Field(default=0.0)
+    demand_quality_notes: str
+    competition_intensity_notes: str
+    delivery_complexity_notes: str
+    payment_provider_notes: str
+    support_burden_notes: str
+    margin_resilience_notes: str
+    recommendation_summary: str
+    founder_notes: str | None = Field(default=None)
+    approved_at: datetime | None = Field(default=None)
+
+
+class MarketDecisionPack(MarketDecisionPackBase, GitHubFileSyncFields, table=True):
+    __tablename__ = "market_decision_packs"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    product_opportunity: ProductOpportunity | None = Relationship(back_populates="market_decision_packs")
+    validation_sprint: ValidationSprint | None = Relationship(back_populates="market_decision_packs")
+    launch_readiness_checklists: list["LaunchReadinessChecklist"] = Relationship(back_populates="market_decision_pack")
+    storefront_briefs: list["StorefrontBrief"] = Relationship(back_populates="market_decision_pack")
+
+
+class LaunchReadinessChecklistBase(SQLModel):
+    product_opportunity_id: int = Field(foreign_key="product_opportunities.id")
+    validation_sprint_id: int | None = Field(default=None, foreign_key="validation_sprints.id")
+    market_decision_pack_id: int | None = Field(default=None, foreign_key="market_decision_packs.id")
+    supplier_ready: bool = Field(default=False)
+    offer_ready: bool = Field(default=False)
+    creative_ready: bool = Field(default=False)
+    site_ready: bool = Field(default=False)
+    analytics_ready: bool = Field(default=False)
+    legal_ready: bool = Field(default=False)
+    payment_ready: bool = Field(default=False)
+    fulfillment_ready: bool = Field(default=False)
+    support_ready: bool = Field(default=False)
+    readiness_score_pct: float = Field(default=0.0)
+    status: LaunchReadinessStatus = Field(default=LaunchReadinessStatus.BLOCKED)
+    blocking_summary: str | None = Field(default=None)
+    next_step: str | None = Field(default=None)
+    notes: str | None = Field(default=None)
+
+
+class LaunchReadinessChecklist(LaunchReadinessChecklistBase, GitHubFileSyncFields, table=True):
+    __tablename__ = "launch_readiness_checklists"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    product_opportunity: ProductOpportunity | None = Relationship(back_populates="launch_readiness_checklists")
+    validation_sprint: ValidationSprint | None = Relationship(back_populates="launch_readiness_checklists")
+    market_decision_pack: MarketDecisionPack | None = Relationship(back_populates="launch_readiness_checklists")
+    site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="launch_readiness_checklist")
+
+
+class StorefrontBriefBase(SQLModel):
+    product_opportunity_id: int = Field(foreign_key="product_opportunities.id")
+    validation_sprint_id: int | None = Field(default=None, foreign_key="validation_sprints.id")
+    market_decision_pack_id: int = Field(foreign_key="market_decision_packs.id")
+    chosen_market: Market
+    storefront_name: str
+    domain_plan: str | None = Field(default=None)
+    target_customer: str
+    primary_problem: str
+    primary_offer: str
+    pricing_summary: str
+    headline_direction: str
+    page_strategy: str
+    content_funnel: str
+    support_contact: str | None = Field(default=None)
+    status: StorefrontBriefStatus = Field(default=StorefrontBriefStatus.DRAFT)
+    handoff_notes: str | None = Field(default=None)
+    ready_for_build_at: datetime | None = Field(default=None)
+
+
+class StorefrontBrief(StorefrontBriefBase, GitHubFileSyncFields, table=True):
+    __tablename__ = "storefront_briefs"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    product_opportunity: ProductOpportunity | None = Relationship(back_populates="storefront_briefs")
+    validation_sprint: ValidationSprint | None = Relationship(back_populates="storefront_briefs")
+    market_decision_pack: MarketDecisionPack | None = Relationship(back_populates="storefront_briefs")
+    site_build_specs: list["SiteBuildSpec"] = Relationship(back_populates="storefront_brief")
+
+
+class SiteBuildSpecBase(SQLModel):
+    product_opportunity_id: int = Field(foreign_key="product_opportunities.id")
+    validation_sprint_id: int | None = Field(default=None, foreign_key="validation_sprints.id")
+    storefront_brief_id: int = Field(foreign_key="storefront_briefs.id")
+    launch_readiness_checklist_id: int | None = Field(default=None, foreign_key="launch_readiness_checklists.id")
+    build_name: str
+    theme_direction: str
+    page_inventory: str
+    copy_inputs: str
+    media_inputs: str
+    analytics_requirements: str
+    policy_requirements: str
+    checkout_requirements: str
+    fulfillment_requirements: str
+    status: SiteBuildSpecStatus = Field(default=SiteBuildSpecStatus.DRAFT)
+    build_notes: str | None = Field(default=None)
+
+
+class SiteBuildSpec(SiteBuildSpecBase, GitHubFileSyncFields, table=True):
+    __tablename__ = "site_build_specs"
+
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+    product_opportunity: ProductOpportunity | None = Relationship(back_populates="site_build_specs")
+    validation_sprint: ValidationSprint | None = Relationship(back_populates="site_build_specs")
+    storefront_brief: StorefrontBrief | None = Relationship(back_populates="site_build_specs")
+    launch_readiness_checklist: LaunchReadinessChecklist | None = Relationship(back_populates="site_build_specs")

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block title %}Sprint Command | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Sprint Command</p>
+    <h1>Active Validation Sprint</h1>
+    <p class="lede">One page for the current product, the founder approvals, and the next actions that move the sprint forward.</p>
+  </div>
+</section>
+
+{% if snapshot.active_sprint %}
+<section class="card-grid">
+  <article class="metric-card">
+    <p>Active Sprint</p>
+    <h2>{{ snapshot.active_sprint.sprint_name }}</h2>
+    <span>{{ snapshot.active_sprint.status.value.replace("_", " ") }}</span>
+  </article>
+  <article class="metric-card">
+    <p>Linked Product</p>
+    <h2>{{ snapshot.linked_product.name if snapshot.linked_product else "Unknown" }}</h2>
+    <span>{{ snapshot.linked_product.status.value.replace("_", " ") if snapshot.linked_product else "n/a" }}</span>
+  </article>
+  <article class="metric-card">
+    <p>Work Items</p>
+    <h2>{{ snapshot.work_items|length }}</h2>
+    <span>{{ snapshot.agent_runs|length }} agent outputs logged</span>
+  </article>
+  <article class="metric-card">
+    <p>Founder Decision</p>
+    <h2>{{ snapshot.next_founder_decision.title if snapshot.next_founder_decision else "None" }}</h2>
+    <span>{{ snapshot.next_founder_decision.priority if snapshot.next_founder_decision else "clear" }}</span>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Approvals And Gates</h3>
+      <span>{{ snapshot.approval_gates|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for gate in snapshot.approval_gates %}
+      <li>
+        <strong><a href="/records/approval-gates/{{ gate.id }}">{{ gate.gate_name }}</a></strong>
+        <span>{{ gate.gate_status.value.replace("_", " ") }}</span>
+        <p>{{ gate.criteria_summary }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No gates linked</strong>
+        <p>Attach approval gates before more spend is released.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Handoff Artifacts</h3>
+      <span>market to site</span>
+    </div>
+    <p><strong>Market pack:</strong>
+      {% if snapshot.market_decision_pack %}
+      <a href="/records/market-decision-packs/{{ snapshot.market_decision_pack.id }}">{{ snapshot.market_decision_pack.status.value.replace("_", " ") }}</a>
+      {% else %}
+      missing
+      {% endif %}
+    </p>
+    <p><strong>Launch readiness:</strong>
+      {% if snapshot.launch_readiness_checklist %}
+      <a href="/records/launch-readiness-checklists/{{ snapshot.launch_readiness_checklist.id }}">{{ snapshot.launch_readiness_checklist.status.value.replace("_", " ") }}</a>
+      {% else %}
+      missing
+      {% endif %}
+    </p>
+    <p><strong>Storefront brief:</strong>
+      {% if snapshot.storefront_brief %}
+      <a href="/records/storefront-briefs/{{ snapshot.storefront_brief.id }}">{{ snapshot.storefront_brief.storefront_name }}</a>
+      {% else %}
+      missing
+      {% endif %}
+    </p>
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Work Queue</h3>
+      <span>{{ snapshot.work_items|length }}</span>
+    </div>
+    <ul class="stack">
+      {% for item in snapshot.work_items %}
+      <li>
+        <strong><a href="/records/work-items/{{ item.id }}">{{ item.title }}</a></strong>
+        <span>{{ item.status.value.replace("_", " ") }}</span>
+        <p>{{ item.next_step or item.description }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Recent Agent Outputs</h3>
+      <span>{{ snapshot.agent_runs|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for run in snapshot.agent_runs %}
+      <li>
+        <strong><a href="/records/agent-runs/{{ run.id }}">{{ run.artifact_type.value.replace("_", " ") }}</a></strong>
+        <span>{{ run.run_status.value.replace("_", " ") }}</span>
+        <p>{{ run.summary }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No agent runs</strong>
+        <p>Log each output so the sprint stays reviewable.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% else %}
+<section class="panel">
+  <p>No active validation sprint is available. Start the next sprint from the strongest opportunity before using this command view.</p>
+</section>
+{% endif %}
+{% endblock %}

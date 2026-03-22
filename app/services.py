@@ -16,10 +16,17 @@ from app.models import (
     ExperimentStatus,
     FinanceSnapshot,
     GateStatus,
+    LaunchReadinessChecklist,
+    LaunchReadinessStatus,
     MarketStudy,
+    MarketDecisionPack,
+    MarketDecisionStatus,
     OpportunityStatus,
     ProductOpportunity,
     SprintDecision,
+    SiteBuildSpec,
+    StorefrontBrief,
+    StorefrontBriefStatus,
     Supplier,
     ValidationSprint,
     ValidationSprintStatus,
@@ -38,6 +45,10 @@ SYNCABLE_MODELS = (
     Decision,
     ValidationSprint,
     AgentRun,
+    MarketDecisionPack,
+    LaunchReadinessChecklist,
+    StorefrontBrief,
+    SiteBuildSpec,
 )
 
 OPPORTUNITY_TRANSITIONS = {
@@ -179,6 +190,56 @@ DEFAULT_SPRINT_WORK_ITEMS = (
         "requires_founder_approval": False,
     },
     {
+        "title": "Produce the market decision pack",
+        "description": "Compare South Africa and the United States and recommend one launch market for {product_name}.",
+        "agent_name": "Weekly Control Tower Agent",
+        "artifact_type": ArtifactType.MARKET_DECISION_PACK,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 8,
+        "next_step": "Force the evidence into one market recommendation with confidence and tradeoffs.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Founder market approval",
+        "description": "Approve one launch market only before any storefront work starts.",
+        "agent_name": None,
+        "artifact_type": None,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 9,
+        "next_step": "Choose one market and lock it for the first live site.",
+        "requires_founder_approval": True,
+    },
+    {
+        "title": "Update launch readiness checklist",
+        "description": "Track supplier, offer, creative, analytics, policy, payment, and support readiness for {product_name}.",
+        "agent_name": "Weekly Control Tower Agent",
+        "artifact_type": ArtifactType.LAUNCH_READINESS_CHECKLIST,
+        "priority": WorkItemPriority.HIGH,
+        "due_offset_days": 10,
+        "next_step": "Call out every missing item that blocks site build or launch.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Prepare the storefront brief",
+        "description": "Create the handoff from the internal OS to the separate storefront for {product_name}.",
+        "agent_name": "Offer & Positioning Agent",
+        "artifact_type": ArtifactType.STOREFRONT_BRIEF,
+        "priority": WorkItemPriority.MEDIUM,
+        "due_offset_days": 11,
+        "next_step": "Lock the market, offer, page strategy, and support details before build starts.",
+        "requires_founder_approval": False,
+    },
+    {
+        "title": "Publish the site build spec",
+        "description": "Package the page list, copy inputs, media inputs, and tracking requirements for the first real site.",
+        "agent_name": "Weekly Control Tower Agent",
+        "artifact_type": ArtifactType.SITE_BUILD_SPEC,
+        "priority": WorkItemPriority.MEDIUM,
+        "due_offset_days": 12,
+        "next_step": "Make the separate storefront buildable without redoing strategy work.",
+        "requires_founder_approval": False,
+    },
+    {
         "title": "Publish the validation sprint plan",
         "description": "Package the 14-day store plus organic test plan before launch.",
         "agent_name": "Weekly Control Tower Agent",
@@ -205,6 +266,19 @@ def get_sync_service() -> GitHubSyncService:
     return GitHubSyncService()
 
 
+READINESS_CHECK_FIELDS = (
+    "supplier_ready",
+    "offer_ready",
+    "creative_ready",
+    "site_ready",
+    "analytics_ready",
+    "legal_ready",
+    "payment_ready",
+    "fulfillment_ready",
+    "support_ready",
+)
+
+
 def get_record_or_404(session: Session, model, record_id: int):
     record = session.get(model, record_id)
     if not record:
@@ -220,7 +294,32 @@ def apply_partial_update(record, payload) -> None:
         record.updated_at = utc_now()
 
 
+def refresh_launch_readiness(checklist: LaunchReadinessChecklist) -> LaunchReadinessChecklist:
+    readiness_points = sum(1 for field_name in READINESS_CHECK_FIELDS if getattr(checklist, field_name))
+    checklist.readiness_score_pct = round((readiness_points / len(READINESS_CHECK_FIELDS)) * 100, 1)
+    return checklist
+
+
+def prepare_record_for_persist(record) -> None:
+    if isinstance(record, LaunchReadinessChecklist):
+        refresh_launch_readiness(record)
+    if isinstance(record, MarketDecisionPack):
+        if record.status == MarketDecisionStatus.FOUNDER_APPROVED:
+            if record.approved_market is None:
+                record.approved_market = record.recommended_market
+            if record.approved_at is None:
+                record.approved_at = utc_now()
+        elif record.status != MarketDecisionStatus.FOUNDER_APPROVED:
+            record.approved_at = None
+    if isinstance(record, StorefrontBrief):
+        if record.status == StorefrontBriefStatus.READY_FOR_BUILD and record.ready_for_build_at is None:
+            record.ready_for_build_at = utc_now()
+    if hasattr(record, "updated_at") and getattr(record, "updated_at", None) is None:
+        record.updated_at = utc_now()
+
+
 def persist_record(session: Session, record):
+    prepare_record_for_persist(record)
     session.add(record)
     session.commit()
     session.refresh(record)

@@ -1,21 +1,23 @@
 {% extends "base.html" %}
 
-{% block title %}Dashboard | {{ settings.app_name }}{% endblock %}
+{% block title %}Executive Cockpit | {{ settings.app_name }}{% endblock %}
 
 {% block content %}
 <section class="hero">
   <div>
-    <p class="eyebrow">Phase-One Control Tower</p>
+    <p class="eyebrow">Executive Cockpit</p>
     <h1>{{ settings.app_name }}</h1>
     <p class="lede">
-      Run one repeatable profitable product system before scaling. Keep the operation lean, evidence-driven, and
-      inside the founder's weekly time and budget limits.
+      One founder, one product, one market decision. This cockpit is the private control surface for choosing what
+      to validate, what is blocked, and whether the business is ready to build the first real storefront.
     </p>
   </div>
   <div class="hero-meta">
     <span>Founder role: {{ settings.founder_role.replace("_", " ") }}</span>
     <span>Hours/week: {{ settings.founder_hours_per_week_min }}-{{ settings.founder_hours_per_week_max }}</span>
     <span>Budget cap: R{{ "%.0f"|format(summary.monthly_budget_cap_zar) }}/month</span>
+    <span>Cash runway: {% if summary.cash_runway_months is not none %}{{ "%.1f"|format(summary.cash_runway_months) }} months{% else %}n/a{% endif %}</span>
+    <span>Private URL: {{ settings.private_app_url or "configure before cloud deploy" }}</span>
   </div>
 </section>
 
@@ -26,19 +28,19 @@
     <span>Remaining: R{{ "%.0f"|format(summary.monthly_budget_remaining_zar) }}</span>
   </article>
   <article class="metric-card">
-    <p>Active Sprints</p>
-    <h2>{{ summary.active_validation_sprint_count }}</h2>
-    <span>One live product at a time</span>
+    <p>Current Sprint</p>
+    <h2>{{ summary.current_validation_sprint.sprint_name if summary.current_validation_sprint else "None" }}</h2>
+    <span>{{ summary.current_validation_sprint.status.value.replace("_", " ") if summary.current_validation_sprint else "Start from the top opportunity" }}</span>
   </article>
   <article class="metric-card">
-    <p>Research Candidates</p>
-    <h2>{{ summary.research_candidate_count }}</h2>
-    <span>Opportunities in motion</span>
+    <p>Launch Readiness</p>
+    <h2>{% if summary.launch_readiness_score_pct is not none %}{{ "%.1f"|format(summary.launch_readiness_score_pct) }}%{% else %}0%{% endif %}</h2>
+    <span>{{ summary.market_decision_status.value.replace("_", " ") if summary.market_decision_status else "market decision not started" }}</span>
   </article>
   <article class="metric-card">
-    <p>Open Gates</p>
-    <h2>{{ summary.open_gate_count }}</h2>
-    <span>Scale is blocked until evidence passes</span>
+    <p>Highest Blocker</p>
+    <h2>{{ summary.top_blocker.title if summary.top_blocker else "Clear" }}</h2>
+    <span>{{ summary.top_blocker.priority if summary.top_blocker else "No urgent blocker" }}</span>
   </article>
 </section>
 
@@ -54,121 +56,55 @@
 <section class="panel-grid">
   <article class="panel">
     <div class="panel-header">
-      <h3>Active Validation Sprints</h3>
-      <span>{{ summary.active_validation_sprints|length }} open</span>
+      <h3>One Product In Focus</h3>
+      <span>{% if summary.top_opportunities %}top score{% else %}none{% endif %}</span>
     </div>
-    <ul class="stack">
-      {% for sprint in summary.active_validation_sprints %}
-      <li>
-        <strong><a href="/records/validation-sprints/{{ sprint.id }}">{{ sprint.sprint_name }}</a></strong>
-        <span>{{ sprint.status.value.replace("_", " ") }}</span>
-        <p>{{ sprint.primary_market.value.replace("_", " ") }} | Decision: {{ sprint.founder_decision.value.replace("_", " ") }}</p>
-      </li>
-      {% else %}
-      <li>
-        <strong>No validation sprint in flight</strong>
-        <p>Convert the strongest opportunity into the next sprint before broadening scope.</p>
-      </li>
-      {% endfor %}
-    </ul>
+    {% if summary.top_opportunities %}
+    {% set lead = summary.top_opportunities[0] %}
+    <p><strong><a href="/records/product-opportunities/{{ lead.id }}">{{ lead.name }}</a></strong></p>
+    <p>Status: {{ lead.status.value.replace("_", " ") }} | Score: {{ "%.0f"|format(lead.score) }} | Market: {{ lead.target_market.value.replace("_", " ") }}</p>
+    <p>{{ lead.problem_statement }}</p>
+    {% else %}
+    <p>No product opportunity is loaded yet.</p>
+    {% endif %}
   </article>
 
   <article class="panel">
     <div class="panel-header">
-      <h3>Top Product Opportunities</h3>
-      <span>{{ summary.top_opportunities|length }} tracked</span>
+      <h3>Market Decision</h3>
+      <span>{% if summary.market_decision_pack %}{{ summary.market_decision_pack.status.value.replace("_", " ") }}{% else %}pending{% endif %}</span>
     </div>
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Status</th>
-          <th>Score</th>
-          <th>Target Market</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for item in summary.top_opportunities %}
-        <tr>
-          <td><a href="/records/product-opportunities/{{ item.id }}">{{ item.name }}</a></td>
-          <td>{{ item.status.value.replace("_", " ") }}</td>
-          <td>{{ "%.0f"|format(item.score) }}</td>
-          <td>{{ item.target_market.value.replace("_", " ") }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {% if summary.market_decision_pack %}
+    <p><strong>Recommended:</strong> {{ summary.market_decision_pack.recommended_market.value.replace("_", " ") }}</p>
+    <p><strong>Approved:</strong> {{ summary.market_decision_pack.approved_market.value.replace("_", " ") if summary.market_decision_pack.approved_market else "Not approved yet" }}</p>
+    <p>{{ summary.market_decision_pack.recommendation_summary }}</p>
+    {% else %}
+    <p>No market decision pack is attached to the current sprint yet.</p>
+    {% endif %}
   </article>
 </section>
 
 <section class="panel-grid">
   <article class="panel">
     <div class="panel-header">
-      <h3>Next Action Queue</h3>
-      <span>{{ summary.next_action_queue|length }} items</span>
+      <h3>Next Founder Decision</h3>
+      <span>{% if summary.next_founder_decision %}{{ summary.next_founder_decision.priority }}{% else %}none{% endif %}</span>
     </div>
-    <ul class="stack">
-      {% for item in summary.next_action_queue %}
-      <li>
-        <strong><a href="{{ item.href }}">{{ item.title }}</a></strong>
-        <span>{{ item.priority }}</span>
-        <p>{{ item.detail }}</p>
-      </li>
-      {% endfor %}
-    </ul>
+    {% if summary.next_founder_decision %}
+    <p><strong><a href="{{ summary.next_founder_decision.href }}">{{ summary.next_founder_decision.title }}</a></strong></p>
+    <p>{{ summary.next_founder_decision.detail }}</p>
+    {% else %}
+    <p>No founder decision is queued right now.</p>
+    {% endif %}
   </article>
 
   <article class="panel">
     <div class="panel-header">
-      <h3>Blocked Work Items</h3>
-      <span>{{ summary.blocked_work_items|length }} blocked</span>
-    </div>
-    <ul class="stack">
-      {% for item in summary.blocked_work_items %}
-      <li>
-        <strong><a href="/records/work-items/{{ item.id }}">{{ item.title }}</a></strong>
-        <span>{{ item.priority.value }}</span>
-        <p>{{ item.blocked_reason or item.description }}</p>
-      </li>
-      {% else %}
-      <li>
-        <strong>No blocked work items</strong>
-        <p>The validation factory is currently free of explicit blockers.</p>
-      </li>
-      {% endfor %}
-    </ul>
-  </article>
-</section>
-
-<section class="panel-grid">
-  <article class="panel">
-    <div class="panel-header">
-      <h3>Due Approval Gates</h3>
-      <span>{{ summary.due_gates|length }} due soon</span>
-    </div>
-    <ul class="stack">
-      {% for gate in summary.due_gates %}
-      <li>
-        <strong><a href="/records/approval-gates/{{ gate.id }}">{{ gate.gate_name }}</a></strong>
-        <span>{{ gate.gate_status.value.replace("_", " ") }}</span>
-        <p>Due {{ gate.due_date }}</p>
-      </li>
-      {% else %}
-      <li>
-        <strong>No due gates</strong>
-        <p>No pending or blocked approval gates are due in the next 7 days.</p>
-      </li>
-      {% endfor %}
-    </ul>
-  </article>
-
-  <article class="panel">
-    <div class="panel-header">
-      <h3>Last Decision</h3>
+      <h3>Last Decision Log</h3>
       <span>{% if summary.last_decision %}{{ summary.last_decision.decided_on }}{% else %}none{% endif %}</span>
     </div>
     {% if summary.last_decision %}
-    <p><strong>{{ summary.last_decision.title }}</strong></p>
+    <p><strong><a href="/records/decisions/{{ summary.last_decision.id }}">{{ summary.last_decision.title }}</a></strong></p>
     <p>{{ summary.last_decision.rationale }}</p>
     {% else %}
     <p>No decision log has been captured yet.</p>
@@ -179,10 +115,72 @@
 <section class="panel-grid">
   <article class="panel">
     <div class="panel-header">
-      <h3>GitHub Sync Failures</h3>
-      <span>{{ summary.sync_failures|length }} failed</span>
+      <h3>Launch Readiness</h3>
+      <span>{% if summary.launch_readiness_checklist %}{{ summary.launch_readiness_checklist.status.value.replace("_", " ") }}{% else %}blocked{% endif %}</span>
+    </div>
+    {% if summary.launch_readiness_checklist %}
+    <ul class="flag-list">
+      <li>Supplier: {{ "ready" if summary.launch_readiness_checklist.supplier_ready else "blocked" }}</li>
+      <li>Offer: {{ "ready" if summary.launch_readiness_checklist.offer_ready else "blocked" }}</li>
+      <li>Creative: {{ "ready" if summary.launch_readiness_checklist.creative_ready else "blocked" }}</li>
+      <li>Site: {{ "ready" if summary.launch_readiness_checklist.site_ready else "blocked" }}</li>
+      <li>Analytics: {{ "ready" if summary.launch_readiness_checklist.analytics_ready else "blocked" }}</li>
+      <li>Payment: {{ "ready" if summary.launch_readiness_checklist.payment_ready else "blocked" }}</li>
+    </ul>
+    <p>{{ summary.launch_readiness_checklist.blocking_summary or "No blocking summary yet." }}</p>
+    {% else %}
+    <p>No launch readiness checklist exists yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Storefront Handoff</h3>
+      <span>{% if summary.storefront_brief %}{{ summary.storefront_brief.status.value.replace("_", " ") }}{% else %}not ready{% endif %}</span>
+    </div>
+    {% if summary.storefront_brief %}
+    <p><strong><a href="/records/storefront-briefs/{{ summary.storefront_brief.id }}">{{ summary.storefront_brief.storefront_name }}</a></strong></p>
+    <p>Chosen market: {{ summary.storefront_brief.chosen_market.value.replace("_", " ") }}</p>
+    <p>{{ summary.storefront_brief.primary_offer }}</p>
+    {% else %}
+    <p>The separate storefront brief has not been prepared yet.</p>
+    {% endif %}
+    {% if summary.site_build_spec %}
+    <p><strong>Build spec:</strong> <a href="/records/site-build-specs/{{ summary.site_build_spec.id }}">{{ summary.site_build_spec.build_name }}</a></p>
+    {% else %}
+    <p>No site build spec has been published yet.</p>
+    {% endif %}
+  </article>
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Top Action Queue</h3>
+      <span>{{ summary.next_action_queue|length }} items</span>
     </div>
     <ul class="stack">
+      {% for item in summary.next_action_queue %}
+      <li>
+        <strong><a href="{{ item.href }}">{{ item.title }}</a></strong>
+        <span>{{ item.priority }}</span>
+        <p>{{ item.detail }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No queued action</strong>
+        <p>The founder queue is clear.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Sync Failures</h3>
+      <span>{{ summary.sync_failures|length }} failed</span>
+    </div>
+    <ul class="stack compact">
       {% for failure in summary.sync_failures %}
       <li>
         <strong><a href="{{ failure.href }}">{{ failure.title }}</a></strong>
@@ -192,46 +190,10 @@
       {% else %}
       <li>
         <strong>No sync failures</strong>
-        <p>The GitHub writeback queue is clean.</p>
+        <p>The GitHub operating record is clean.</p>
       </li>
       {% endfor %}
     </ul>
   </article>
-
-  <article class="panel">
-    <div class="panel-header">
-      <h3>Recent Agent Runs</h3>
-      <span>{{ summary.recent_agent_runs|length }} outputs</span>
-    </div>
-    <ul class="stack compact">
-      {% for run in summary.recent_agent_runs %}
-      <li>
-        <strong><a href="/records/agent-runs/{{ run.id }}">{{ run.artifact_type.value.replace("_", " ") }}</a></strong>
-        <span>{{ run.run_status.value.replace("_", " ") }}</span>
-        <p>{{ run.summary }}</p>
-      </li>
-      {% else %}
-      <li>
-        <strong>No agent outputs logged</strong>
-        <p>Capture each agent deliverable as an agent run so the sprint evidence stays reviewable.</p>
-      </li>
-      {% endfor %}
-    </ul>
-  </article>
-</section>
-
-<section class="panel">
-  <div class="panel-header">
-    <h3>Core Agent Team</h3>
-    <span>{{ summary.active_agents|length }} active</span>
-  </div>
-  <ul class="stack compact">
-    {% for agent in summary.active_agents %}
-    <li>
-      <strong>{{ agent.name }}</strong>
-      <p>{{ agent.role }}</p>
-    </li>
-    {% endfor %}
-  </ul>
 </section>
 {% endblock %}

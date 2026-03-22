@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Validation Pipeline | {{ settings.app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero compact-hero">
+  <div>
+    <p class="eyebrow">Validation Pipeline</p>
+    <h1>One-Product Flow Board</h1>
+    <p class="lede">See exactly where each product sits in the path from research to a live storefront decision.</p>
+  </div>
+</section>
+
+<section class="board-grid">
+  {% for stage in pipeline.stages %}
+  <article class="panel board-column">
+    <div class="panel-header">
+      <h3>{{ stage.label }}</h3>
+      <span>{{ stage.items|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for item in stage.items %}
+      <li>
+        <strong><a href="/records/product-opportunities/{{ item.id }}">{{ item.name }}</a></strong>
+        <span>{{ item.status.value.replace("_", " ") }}</span>
+        <p>Score {{ "%.0f"|format(item.score) }} | {{ item.target_market.value.replace("_", " ") }}</p>
+        <p>{{ item.active_sprint_count }} sprint(s) | {{ item.blocked_work_item_count }} blocker(s)</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No products in this stage</strong>
+        <p>Keep the board narrow until one product proves the loop.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% endfor %}
+</section>
+
+<section class="panel-grid">
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Current Active Sprint</h3>
+      <span>{% if pipeline.active_sprint %}{{ pipeline.active_sprint.status.value.replace("_", " ") }}{% else %}none{% endif %}</span>
+    </div>
+    {% if pipeline.active_sprint %}
+    <p><strong><a href="/records/validation-sprints/{{ pipeline.active_sprint.id }}">{{ pipeline.active_sprint.sprint_name }}</a></strong></p>
+    <p>{{ pipeline.active_sprint.objective }}</p>
+    {% else %}
+    <p>No validation sprint is in flight.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <div class="panel-header">
+      <h3>Blocked Work</h3>
+      <span>{{ pipeline.blocked_work_items|length }}</span>
+    </div>
+    <ul class="stack compact">
+      {% for item in pipeline.blocked_work_items %}
+      <li>
+        <strong><a href="/records/work-items/{{ item.id }}">{{ item.title }}</a></strong>
+        <p>{{ item.blocked_reason or item.description }}</p>
+      </li>
+      {% else %}
+      <li>
+        <strong>No blocked work items</strong>
+        <p>The pipeline is clear of explicit blockers.</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}

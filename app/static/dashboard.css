@@ -108,6 +108,13 @@ body {
   margin-top: 22px;
 }
 
+.board-grid {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
 .card-grid {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
@@ -301,6 +308,24 @@ th {
   background: rgba(29, 45, 42, 0.05);
 }
 
+.board-column {
+  min-height: 320px;
+}
+
+.flag-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.flag-list li {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 118, 110, 0.08);
+}
+
 @media (max-width: 720px) {
   .shell {
     padding: 20px 14px 40px;
@@ -314,6 +339,10 @@ th {
   }
 
   .workspace-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .board-grid {
     grid-template-columns: 1fr;
   }
 

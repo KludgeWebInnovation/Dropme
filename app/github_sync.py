@@ -19,8 +19,12 @@ from app.models import (
     Experiment,
     GitHubFileSyncFields,
     GitHubIssueSyncFields,
+    LaunchReadinessChecklist,
+    MarketDecisionPack,
     MarketStudy,
     ProductOpportunity,
+    SiteBuildSpec,
+    StorefrontBrief,
     Supplier,
     SyncStatus,
     ValidationSprint,
@@ -284,6 +288,91 @@ def render_supplier_markdown(supplier: Supplier, opportunity: ProductOpportunity
     return FileSyncPayload(path=path, content=content, message=f"Sync supplier review #{supplier.id}")
 
 
+def render_market_decision_markdown(pack: MarketDecisionPack, opportunity: ProductOpportunity | None) -> FileSyncPayload:
+    path = f"ops/market-decisions/generated/{pack.id:04d}-{slugify(opportunity.name if opportunity else 'market-decision')}.md"
+    content = f"""# Market Decision Pack
+
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Recommended market: {pack.recommended_market.value}
+- Approved market: {pack.approved_market.value if pack.approved_market else 'Pending founder approval'}
+- Status: {pack.status.value}
+- Confidence score: {pack.confidence_score}
+- South Africa weighted score: {pack.south_africa_weighted_score}
+- United States weighted score: {pack.united_states_weighted_score}
+
+## Demand Quality
+
+{pack.demand_quality_notes}
+
+## Competition Intensity
+
+{pack.competition_intensity_notes}
+
+## Delivery Complexity
+
+{pack.delivery_complexity_notes}
+
+## Payment Provider Complexity
+
+{pack.payment_provider_notes}
+
+## Support Burden
+
+{pack.support_burden_notes}
+
+## Margin Resilience
+
+{pack.margin_resilience_notes}
+
+## Recommendation
+
+{pack.recommendation_summary}
+
+## Founder Notes
+
+{pack.founder_notes or 'No founder notes yet.'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync market decision pack #{pack.id}")
+
+
+def render_launch_readiness_markdown(
+    checklist: LaunchReadinessChecklist,
+    opportunity: ProductOpportunity | None,
+) -> FileSyncPayload:
+    path = f"ops/launch-readiness/generated/{checklist.id:04d}-{slugify(opportunity.name if opportunity else 'launch-readiness')}.md"
+    content = f"""# Launch Readiness Checklist
+
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Status: {checklist.status.value}
+- Readiness score: {checklist.readiness_score_pct}
+
+## Readiness Flags
+
+- Supplier ready: {checklist.supplier_ready}
+- Offer ready: {checklist.offer_ready}
+- Creative ready: {checklist.creative_ready}
+- Site ready: {checklist.site_ready}
+- Analytics ready: {checklist.analytics_ready}
+- Legal ready: {checklist.legal_ready}
+- Payment ready: {checklist.payment_ready}
+- Fulfillment ready: {checklist.fulfillment_ready}
+- Support ready: {checklist.support_ready}
+
+## Blocking Summary
+
+{checklist.blocking_summary or 'No blocking summary yet.'}
+
+## Next Step
+
+{checklist.next_step or 'No next step captured yet.'}
+
+## Notes
+
+{checklist.notes or 'No notes yet.'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync launch readiness checklist #{checklist.id}")
+
+
 def render_decision_markdown(decision: Decision, opportunity: ProductOpportunity | None) -> FileSyncPayload:
     path = f"ops/decisions/generated/{decision.id:04d}-{slugify(decision.title)}.md"
     content = f"""# Decision
@@ -305,6 +394,101 @@ def render_decision_markdown(decision: Decision, opportunity: ProductOpportunity
 {decision.implementation_notes or "No implementation notes yet."}
 """
     return FileSyncPayload(path=path, content=content, message=f"Sync decision #{decision.id}")
+
+
+def render_storefront_brief_markdown(brief: StorefrontBrief, opportunity: ProductOpportunity | None) -> FileSyncPayload:
+    path = f"ops/storefront-briefs/generated/{brief.id:04d}-{slugify(brief.storefront_name)}.md"
+    content = f"""# Storefront Brief
+
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Chosen market: {brief.chosen_market.value}
+- Storefront name: {brief.storefront_name}
+- Status: {brief.status.value}
+- Domain plan: {brief.domain_plan or 'TBD'}
+- Support contact: {brief.support_contact or 'TBD'}
+
+## Target Customer
+
+{brief.target_customer}
+
+## Primary Problem
+
+{brief.primary_problem}
+
+## Primary Offer
+
+{brief.primary_offer}
+
+## Pricing Summary
+
+{brief.pricing_summary}
+
+## Headline Direction
+
+{brief.headline_direction}
+
+## Page Strategy
+
+{brief.page_strategy}
+
+## Content Funnel
+
+{brief.content_funnel}
+
+## Handoff Notes
+
+{brief.handoff_notes or 'No handoff notes yet.'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync storefront brief #{brief.id}")
+
+
+def render_site_build_spec_markdown(
+    spec: SiteBuildSpec,
+    opportunity: ProductOpportunity | None,
+    storefront_brief: StorefrontBrief | None,
+) -> FileSyncPayload:
+    path = f"ops/site-build-specs/generated/{spec.id:04d}-{slugify(spec.build_name)}.md"
+    content = f"""# Site Build Spec
+
+- Product: {opportunity.name if opportunity else 'Unknown'}
+- Build name: {spec.build_name}
+- Storefront brief: {storefront_brief.storefront_name if storefront_brief else 'Unknown'}
+- Status: {spec.status.value}
+- Theme direction: {spec.theme_direction}
+
+## Page Inventory
+
+{spec.page_inventory}
+
+## Copy Inputs
+
+{spec.copy_inputs}
+
+## Media Inputs
+
+{spec.media_inputs}
+
+## Analytics Requirements
+
+{spec.analytics_requirements}
+
+## Policy Requirements
+
+{spec.policy_requirements}
+
+## Checkout Requirements
+
+{spec.checkout_requirements}
+
+## Fulfillment Requirements
+
+{spec.fulfillment_requirements}
+
+## Build Notes
+
+{spec.build_notes or 'No build notes yet.'}
+"""
+    return FileSyncPayload(path=path, content=content, message=f"Sync site build spec #{spec.id}")
 
 
 def render_validation_sprint_markdown(
@@ -417,6 +601,8 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
         f"- Active validation sprints: {snapshot.active_validation_sprint_count}",
         f"- Open approval gates: {snapshot.open_gate_count}",
         f"- Sync failures: {len(snapshot.sync_failures)}",
+        f"- Market decision status: {snapshot.market_decision_status.value if snapshot.market_decision_status else 'not started'}",
+        f"- Launch readiness score: {snapshot.launch_readiness_score_pct if snapshot.launch_readiness_score_pct is not None else 'n/a'}",
         "",
         "## Active Validation Sprints",
         "",
@@ -446,6 +632,23 @@ def render_weekly_review_markdown(session: Session) -> FileSyncPayload:
             lines.append(f"- {gate.gate_name} ({gate.gate_status.value}) due {gate.due_date}")
     else:
         lines.append("- No due gates in the next 7 days.")
+    lines.extend(["", "## Market Decision", ""])
+    if snapshot.market_decision_pack:
+        lines.append(
+            f"- Recommended market: {snapshot.market_decision_pack.recommended_market.value} | Approved market: {snapshot.market_decision_pack.approved_market.value if snapshot.market_decision_pack.approved_market else 'pending'} | Confidence: {snapshot.market_decision_pack.confidence_score}"
+        )
+        lines.append(f"- Recommendation: {snapshot.market_decision_pack.recommendation_summary}")
+    else:
+        lines.append("- No market decision pack captured yet.")
+    lines.extend(["", "## Launch Readiness", ""])
+    if snapshot.launch_readiness_checklist:
+        lines.append(f"- Score: {snapshot.launch_readiness_checklist.readiness_score_pct}")
+        lines.append(f"- Status: {snapshot.launch_readiness_checklist.status.value}")
+        lines.append(
+            f"- Blocking summary: {snapshot.launch_readiness_checklist.blocking_summary or 'No blocking summary yet.'}"
+        )
+    else:
+        lines.append("- No launch readiness checklist captured yet.")
     lines.extend(["", "## Last Decision", ""])
     if snapshot.last_decision:
         lines.append(f"- {snapshot.last_decision.title}: {snapshot.last_decision.rationale}")
@@ -471,6 +674,14 @@ def get_resource_type(record: Any) -> str:
         return "validation sprint"
     if isinstance(record, AgentRun):
         return "agent run"
+    if isinstance(record, MarketDecisionPack):
+        return "market decision pack"
+    if isinstance(record, LaunchReadinessChecklist):
+        return "launch readiness checklist"
+    if isinstance(record, StorefrontBrief):
+        return "storefront brief"
+    if isinstance(record, SiteBuildSpec):
+        return "site build spec"
     return "record"
 
 
@@ -528,6 +739,39 @@ class GitHubSyncService:
                 payload = render_decision_markdown(
                     record,
                     session.get(ProductOpportunity, record.product_opportunity_id) if record.product_opportunity_id else None,
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, MarketDecisionPack):
+                payload = render_market_decision_markdown(
+                    record,
+                    session.get(ProductOpportunity, record.product_opportunity_id),
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, LaunchReadinessChecklist):
+                payload = render_launch_readiness_markdown(
+                    record,
+                    session.get(ProductOpportunity, record.product_opportunity_id),
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, StorefrontBrief):
+                payload = render_storefront_brief_markdown(
+                    record,
+                    session.get(ProductOpportunity, record.product_opportunity_id),
+                )
+                result = client.upsert_file(payload, record.github_blob_sha)
+                record.github_path = result.path
+                record.github_blob_sha = result.sha
+            elif isinstance(record, SiteBuildSpec):
+                payload = render_site_build_spec_markdown(
+                    record,
+                    session.get(ProductOpportunity, record.product_opportunity_id),
+                    session.get(StorefrontBrief, record.storefront_brief_id),
                 )
                 result = client.upsert_file(payload, record.github_blob_sha)
                 record.github_path = result.path

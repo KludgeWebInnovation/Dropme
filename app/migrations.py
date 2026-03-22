@@ -15,6 +15,7 @@ MIGRATIONS = (
     Migration("0001_baseline", "Initial schema bootstrap"),
     Migration("0002_github_sync_metadata", "Add GitHub sync metadata columns"),
     Migration("0003_validation_factory_tables", "Add validation sprint, work item, and agent run tables"),
+    Migration("0004_founder_cockpit_tables", "Add market decision, launch readiness, storefront brief, and site build spec tables"),
 )
 
 
@@ -81,6 +82,10 @@ def _apply_validation_factory_tables(connection) -> None:
     SQLModel.metadata.create_all(connection)
 
 
+def _apply_founder_cockpit_tables(connection) -> None:
+    SQLModel.metadata.create_all(connection)
+
+
 def run_migrations(engine) -> None:
     with engine.begin() as connection:
         _ensure_migration_table(connection)
@@ -101,3 +106,8 @@ def run_migrations(engine) -> None:
         if MIGRATIONS[2].version not in applied:
             _apply_validation_factory_tables(connection)
             _record_migration(connection, MIGRATIONS[2])
+            applied.add(MIGRATIONS[2].version)
+
+        if MIGRATIONS[3].version not in applied:
+            _apply_founder_cockpit_tables(connection)
+            _record_migration(connection, MIGRATIONS[3])

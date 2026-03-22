@@ -88,6 +88,26 @@ def test_validation_sprint_and_work_item_pages_render(session):
         assert "Agent Runs" in agent_runs_response.text
 
 
+def test_founder_cockpit_pages_render(session):
+    client, _ = build_web_client_with_fake_sync(session)
+    with client:
+        pipeline_response = client.get("/pipeline")
+        assert pipeline_response.status_code == 200
+        assert "One-Product Flow Board" in pipeline_response.text
+
+        market_response = client.get("/market-decision")
+        assert market_response.status_code == 200
+        assert "South Africa vs United States" in market_response.text
+
+        sprint_command_response = client.get("/sprint-command")
+        assert sprint_command_response.status_code == 200
+        assert "Active Validation Sprint" in sprint_command_response.text
+
+        readiness_response = client.get("/launch-readiness")
+        assert readiness_response.status_code == 200
+        assert "Site Build And Launch Checklist" in readiness_response.text
+
+
 def test_weekly_review_sync_fails_soft_without_config(client):
     response = client.post("/weekly-review/sync", follow_redirects=False)
 

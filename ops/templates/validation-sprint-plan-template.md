@@ -14,6 +14,12 @@
 
 ## Work Sequence
 
+## Market Decision Gate
+
+## Storefront Handoff
+
+## Launch Readiness Blockers
+
 ## Kill, Iterate, Continue Criteria
 
 ## Founder Approval Notes
